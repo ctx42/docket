@@ -289,19 +289,6 @@ describe("runTree", () => {
         expect(folderAt(a, "b").entries.map((e) => e.label)).toEqual(["c"]);
     });
 
-    it("marks a folder quiet when it holds only routine results", () => {
-        const have = runTree([
-            row("updated   a/x.md (v1)", "updated"),
-            row("pushing a/y.md ... unchanged"),
-            row("added     b/c/new.md (v1)", "added"),
-            row("updated   b/d/x.md (v1)", "updated"),
-        ]);
-        expect(folderAt(have.root, "a").quiet).toBe(true);
-        expect(folderAt(have.root, "b").quiet).toBe(false);
-        expect(folderAt(have.root, "b", "c").quiet).toBe(false);
-        expect(folderAt(have.root, "b", "d").quiet).toBe(true);
-    });
-
     it("keeps lines about no single note apart, in order", () => {
         const loose = row("discovering folder docs to resolve x");
         const have = runTree([loose, row("added     a.md (v1)", "added")]);
@@ -312,18 +299,22 @@ describe("runTree", () => {
 
 describe("RunFolds", () => {
     const tree = runTree([
-        row("added     a/b/new.md (v1)", "added"),
-        row("updated   a/c/x.md (v1)", "updated"),
+        row("conflict  a/b/x.md (v2, remote kept in x.conflict.md)", "warn"),
+        row("added     a/c/new.md (v1)", "added"),
+        row("deleted   a/c/old.md (page removed)", "deleted"),
         row("updated   a/c/d/y.md (v1)", "updated"),
     ]).root;
     const a = folderAt(tree, "a");
+    const b = folderAt(a, "b");
     const c = folderAt(a, "c");
     const d = folderAt(c, "d");
 
-    it("opens a folder by default unless it is quiet", () => {
+    it("opens a folder by default only when it holds a problem", () => {
         const folds = new RunFolds();
         expect(folds.isOpen(a, false)).toBe(true);
+        expect(folds.isOpen(b, false)).toBe(true);
         expect(folds.isOpen(c, false)).toBe(false);
+        expect(folds.isOpen(d, false)).toBe(false);
     });
 
     it("opens every folder of a small run", () => {

@@ -46,8 +46,6 @@ export interface RunFolder {
     entries: RunEntry[];
     /** The number of entries in the folder and all folders under it. */
     total: number;
-    /** Whether everything under the folder is a routine result. */
-    quiet: boolean;
     /** Whether a conflict, warning, or failure sits in the folder or under it. */
     problem: boolean;
 }
@@ -61,14 +59,7 @@ export interface RunTree {
 /** SMALL_RUN is the most notes a run may hold to open every folder at first. */
 export const SMALL_RUN = 15;
 
-/** ROUTINE are the kinds that need no look, so their folders start closed. */
-const ROUTINE: ReadonlySet<EntryKind> = new Set([
-    "updated",
-    "unchanged",
-    "skipped",
-]);
-
-/** PROBLEM are the kinds that need the user, so their folders sort first. */
+/** PROBLEM are the kinds that need the user, so their folders sort first and start open. */
 const PROBLEM: ReadonlySet<EntryKind> = new Set(["conflict", "warn", "err"]);
 
 /** entryLabel names a note by its file name without `.md`; a directory page by its directory. */
@@ -216,10 +207,6 @@ function finish(node: Node, path: string, name: string): RunFolder {
             lead.length +
             entries.length +
             folders.reduce((s, f) => s + f.total, 0),
-        quiet:
-            lead.length === 0 &&
-            entries.every((e) => ROUTINE.has(e.kind)) &&
-            folders.every((f) => f.quiet),
         problem: lead.length > 0 || folders.some((f) => f.problem),
     };
 }
@@ -250,14 +237,15 @@ export function runTree(rows: readonly LogRow[]): RunTree {
 
 /**
  * RunFolds remembers which run-tree folders the user opened or closed. A folder
- * left alone is open unless it is quiet; in a small run every folder is open.
+ * left alone starts closed unless it holds a problem; in a small run every
+ * folder is open.
  */
 export class RunFolds {
     private readonly open = new Map<string, boolean>();
 
     /** isOpen reports whether `f` shows its contents. */
     isOpen(f: RunFolder, small: boolean): boolean {
-        return this.open.get(f.path) ?? (small || !f.quiet);
+        return this.open.get(f.path) ?? (small || f.problem);
     }
 
     /** toggle opens a closed folder or closes an open one. */
