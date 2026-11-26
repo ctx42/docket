@@ -146,8 +146,8 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   sub-folders holding a problem, then other sub-folders, then other notes,
   each by name with numbers by value. A chain of single folders merges into
   one row (`doc/user_docs`).
-- A folder holding only routine results (updated, unchanged, skipped) starts
-  closed; in a run of at most 15 notes (`SMALL_RUN`) every folder starts open.
+- A folder starts closed unless it holds a problem (conflict, warning,
+  failure); in a run of at most 15 notes (`SMALL_RUN`) every folder starts open.
 - Run note row: outcome icon (added `plus` green, updated filled `dot` blue,
   moved `arrow-right` accent, deleted `minus` red with the name struck out,
   conflict or warning `alert-triangle` warning colour, failure red); the name
