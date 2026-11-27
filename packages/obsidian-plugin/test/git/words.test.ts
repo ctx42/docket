@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { computeHunks } from "../../src/git/signs/diff.ts";
+import { createHunk } from "../../src/git/signs/hunks.ts";
 import { type Segment, wordDiff } from "../../src/git/signs/words.ts";
 
 /** marked renders segments as text with each changed run in [brackets]. */
@@ -69,8 +70,18 @@ describe("wordDiff", () => {
     });
 
     it("keeps an empty line as a line without segments", () => {
-        const have = diff("a\nx\n\ny\nz\n", "a\nX\n\nY\nz\n");
+        // A line diff splits this change in two at the empty line, so the
+        // hunk is built by hand.
+        const hunk = createHunk(2, 3, 2, 3);
+        hunk.removed.lines.push("x", "", "y");
+        hunk.added.lines.push("X", "", "Y");
 
+        const words = wordDiff(hunk);
+
+        const have = {
+            removed: marked(words.removed),
+            added: marked(words.added),
+        };
         expect(have.removed).toEqual(["[x]", "", "[y]"]);
         expect(have.added).toEqual(["[X]", "", "[Y]"]);
     });

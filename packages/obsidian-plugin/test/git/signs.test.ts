@@ -3,7 +3,11 @@
 
 import { ChangeSet, Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { computeHunks, lineFromPos } from "../../src/git/signs/diff.ts";
+import {
+    computeHunks,
+    lineChunks,
+    lineFromPos,
+} from "../../src/git/signs/diff.ts";
 import {
     allSigns,
     calcSigns,
@@ -95,11 +99,90 @@ describe("computeHunks", () => {
         expect(have.chunks).toHaveLength(1);
     });
 
+    it("keeps each rewritten line its own hunk on a large rewrite", () => {
+        // Over 1000 changed characters in all, the most a character diff scans.
+        const line = (i: number, tag: string) =>
+            Array.from(
+                { length: 10 },
+                (_, j) => `${tag}${((i * 31 + j * 17) % 997).toString(36)}`,
+            ).join(" ");
+        const lines = Array.from({ length: 40 }, (_, i) => line(i, "a"));
+        const edited = lines.map((l, i) =>
+            i % 2 === 1 ? line(i + 500, "q") : l,
+        );
+
+        const { hunks } = computeHunks(
+            `${lines.join("\n")}\n`,
+            `${edited.join("\n")}\n`,
+        );
+
+        expect(
+            hunks.map((h) => [h.type, h.added.start, h.added.count]),
+        ).toEqual(
+            Array.from({ length: 20 }, (_, i) => ["change", 2 * i + 2, 1]),
+        );
+    });
+
+    it("changes a last line that gained a newline, then adds", () => {
+        const { hunks } = computeHunks("1\n2", "1\n2\n3");
+
+        expect(hunks).toHaveLength(1);
+        expect(hunks[0]?.removed).toMatchObject({ start: 2, count: 1 });
+        expect(hunks[0]?.added).toMatchObject({ start: 2, count: 2 });
+    });
+
+    it("adds lines after a final newline", () => {
+        expect(signs("1\n2\n", "1\n2\n3\n4\n")).toEqual(["3:add", "4:add"]);
+    });
+
+    it("diffs by characters when the notes hold too many distinct lines", () => {
+        const many = Array.from({ length: 70000 }, (_, i) => `l${i}`);
+        const edited = [...many];
+        edited[5] = "five";
+
+        const { hunks } = computeHunks(
+            `${many.join("\n")}\n`,
+            `${edited.join("\n")}\n`,
+        );
+
+        expect(hunks.map((h) => [h.type, h.added.start])).toEqual([
+            ["change", 6],
+        ]);
+    });
+
     it("lineFromPos gives the empty line after a final newline to the one before", () => {
         const doc = Text.of(["a", "b", ""]);
 
         expect(lineFromPos(doc, doc.length)).toBe(2);
         expect(lineFromPos(doc, 0)).toBe(1);
+    });
+});
+
+describe("lineChunks", () => {
+    it("gives line-aligned chunks in document positions", () => {
+        const a = "1\n2\n3\n";
+        const b = "1\nB\n3\nx\n";
+
+        const have = lineChunks(a, b);
+
+        expect(have?.map((c) => [c.fromA, c.toA, c.fromB, c.toB])).toEqual([
+            [2, 4, 2, 4],
+            [6, 6, 6, 8],
+        ]);
+    });
+
+    it("ends a chunk on an unterminated last line one past the text", () => {
+        const have = lineChunks("1\n2", "1\nB");
+
+        expect(have?.map((c) => [c.fromA, c.toA, c.fromB, c.toB])).toEqual([
+            [2, 4, 2, 4],
+        ]);
+    });
+
+    it("gives up on more distinct lines than it has symbols for", () => {
+        const many = Array.from({ length: 70000 }, (_, i) => `l${i}`);
+
+        expect(lineChunks(many.join("\n"), "")).toBeUndefined();
     });
 });
 

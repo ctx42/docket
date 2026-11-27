@@ -6,10 +6,12 @@
 // Copyright (c) 2020 Vinzent03, Denis Olehov.
 //
 // The line diff between a note's base (HEAD) text and its editor text, as
-// hunks. @codemirror/merge does the diffing; given the previous chunks and the
-// edits since, it updates them incrementally instead of re-diffing the note.
+// hunks. A full diff compares whole lines, as git does: @codemirror/merge
+// compares characters and, past its scan limit, gives up and marks everything
+// from the first change to the last. Given the previous chunks and the edits
+// since, @codemirror/merge updates them incrementally instead.
 
-import { Chunk } from "@codemirror/merge";
+import { Chunk, diff } from "@codemirror/merge";
 import { type ChangeDesc, Text } from "@codemirror/state";
 import { createHunk, type Hunk } from "./hunks.ts";
 
@@ -90,8 +92,96 @@ function rawHunkFromChunk(chunk: Chunk, aDoc: Text, bDoc: Text): RawHunk {
 /** DIFF_CONFIG bounds the diff's effort on a large note. */
 const DIFF_CONFIG = { scanLimit: 1000, timeout: 200 };
 
+/** FIRST_SYMBOL is the code unit that stands for a diff's first distinct line. */
+const FIRST_SYMBOL = 0x100;
+
 /**
- * computeHunks diffs `textB` (the note) against `textA` (its base). An empty
+ * symbol returns the one-code-unit stand-in for the `n`th distinct line, or
+ * undefined once they run out. It skips the surrogates: the diff works on
+ * UTF-16 code units and must not split a pair.
+ */
+function symbol(n: number): string | undefined {
+    let code = FIRST_SYMBOL + n;
+    if (code >= 0xd800) code += 0x800;
+    return code > 0xffff ? undefined : String.fromCharCode(code);
+}
+
+/** splitLines cuts `text` into lines that keep their newline. */
+function splitLines(text: string): string[] {
+    const lines = text.split("\n");
+    const last = lines.pop() ?? "";
+    const out = lines.map((l) => `${l}\n`);
+    if (last !== "") out.push(last);
+    return out;
+}
+
+/** startsOf returns where each line starts, then the text length. */
+function startsOf(lines: string[]): number[] {
+    const starts = [0];
+    for (const l of lines) starts.push((starts.at(-1) ?? 0) + l.length);
+    return starts;
+}
+
+/**
+ * chunkEnd is the end of lines `from`..`to` in the chunk convention: one unit
+ * past the last line's end, which is past the text for an unterminated last
+ * line; `from` itself for no lines.
+ */
+function chunkEnd(
+    lines: string[],
+    starts: number[],
+    from: number,
+    to: number,
+): number {
+    const end = starts[to] ?? 0;
+    if (to === from || lines[to - 1]?.endsWith("\n")) return end;
+    return end + 1;
+}
+
+/**
+ * lineChunks diffs `textB` against `textA` line by line and returns the
+ * changed runs as chunks in document positions. Each distinct line becomes one
+ * code unit, so the diff scans lines, not characters. A last line without a
+ * newline differs from the same text with one, as in git. Returns undefined
+ * when the notes hold more distinct lines than there are stand-ins.
+ */
+export function lineChunks(textA: string, textB: string): Chunk[] | undefined {
+    const linesA = splitLines(textA);
+    const linesB = splitLines(textB);
+    const ids = new Map<string, string>();
+    const encode = (lines: string[]): string | undefined => {
+        let out = "";
+        for (const l of lines) {
+            let id = ids.get(l);
+            if (id === undefined) {
+                id = symbol(ids.size);
+                if (id === undefined) return undefined;
+                ids.set(l, id);
+            }
+            out += id;
+        }
+        return out;
+    };
+    const a = encode(linesA);
+    const b = encode(linesB);
+    if (a === undefined || b === undefined) return undefined;
+    const startsA = startsOf(linesA);
+    const startsB = startsOf(linesB);
+    return diff(a, b, { timeout: DIFF_CONFIG.timeout }).map(
+        (c) =>
+            new Chunk(
+                [],
+                startsA[c.fromA] ?? 0,
+                chunkEnd(linesA, startsA, c.fromA, c.toA),
+                startsB[c.fromB] ?? 0,
+                chunkEnd(linesB, startsB, c.fromB, c.toB),
+            ),
+    );
+}
+
+/**
+ * computeHunks diffs `textB` (the note) against `textA` (its base), line by
+ * line (see {@link lineChunks}). An empty
  * base (a file HEAD lacks) makes every line one added hunk. `chunks` and
  * `changes` — the previous result and the edits since — make the diff
  * incremental.
@@ -118,7 +208,8 @@ export function computeHunks(
     const next =
         chunks !== undefined && changes !== undefined
             ? Chunk.updateB(chunks, aDoc, bDoc, changes, DIFF_CONFIG)
-            : Chunk.build(aDoc, bDoc, DIFF_CONFIG);
+            : (lineChunks(textA, textB) ??
+              Chunk.build(aDoc, bDoc, DIFF_CONFIG));
     const raws = next.map((c) => rawHunkFromChunk(c, aDoc, bDoc));
     return { hunks: rawHunksToHunks(textA, textB, raws), chunks: next };
 }
