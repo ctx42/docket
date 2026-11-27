@@ -14,7 +14,7 @@
 // guard.ts.
 
 import { type GitChange, KIND_TEXT, posixBase, posixDir } from "@docket/core";
-import { Notice, setIcon, TFile } from "obsidian";
+import { Notice, setIcon, TFile, TFolder } from "obsidian";
 import type docketPlugin from "../main.ts";
 import { runKbAction } from "../settings/kb-actions.ts";
 import type { GitController } from "./controller.ts";
@@ -28,6 +28,12 @@ import { firstLine, kbName, kbRepoId, type RepoId } from "./history.ts";
 import { kbCardView } from "./kb-card.ts";
 import { kbButton, switchButton } from "./kb-switch.ts";
 import { type Choice, settleChoice } from "./repo-choice.ts";
+import {
+    gatherSuggestion,
+    messageBox,
+    SUGGEST_MS,
+    withDeadline,
+} from "./suggest.ts";
 
 /** FIXED are the switch's fixed buttons: id, label, and icon. */
 const FIXED = [
@@ -43,6 +49,12 @@ interface Pane {
     draft: string | null;
     /** The message box's selection while focused, restored after a re-render. */
     focus: { start: number; end: number } | null;
+    /** The message suggested for the ticked changes, "" for none. */
+    suggested: string;
+    /** The change list and ticked paths the suggestion was asked for. */
+    suggestFor: { list: readonly GitChange[]; key: string } | null;
+    /** True while the suggestion for suggestFor is worked out. */
+    pending: boolean;
 }
 
 export class GitTab {
@@ -72,7 +84,14 @@ export class GitTab {
     private get pane(): Pane {
         let pane = this.panes.get(this.repo);
         if (pane === undefined) {
-            pane = { unchecked: new Set(), draft: null, focus: null };
+            pane = {
+                unchecked: new Set(),
+                draft: null,
+                focus: null,
+                suggested: "",
+                suggestFor: null,
+                pending: false,
+            };
             this.panes.set(this.repo, pane);
         }
         return pane;
@@ -413,7 +432,9 @@ export class GitTab {
                 this.rerender();
             };
         }
-        const text = pane.draft ?? history[0] ?? "";
+        this.suggest(checked);
+        // An untouched box shows the suggestion, else the latest message.
+        const { text } = messageBox({ ...pane, latest: history[0] });
         const area = parent.createEl("textarea", {
             cls: "docket-git-message",
             attr: {
@@ -435,8 +456,12 @@ export class GitTab {
             cls: "mod-cta docket-git-commit",
             text: n === 1 ? "Commit 1 file" : `Commit ${n} files`,
         });
+        // A suggestion made for other ticked changes must not commit.
         const blocked = (): boolean =>
-            git.busy || n === 0 || area.value.trim() === "";
+            git.busy ||
+            n === 0 ||
+            area.value.trim() === "" ||
+            messageBox(pane).stale;
         btn.disabled = blocked();
         area.oninput = () => {
             pane.draft = area.value;
@@ -462,11 +487,55 @@ export class GitTab {
         btn.onclick = () => {
             if (blocked()) return;
             void git.commit(checked, area.value.trim()).then((ok) => {
-                // The next message starts from the one just committed.
+                // The next message starts from the next suggestion.
                 if (ok) pane.draft = null;
                 this.rerender();
             });
         };
+    }
+
+    /**
+     * suggest works out the message for the ticked changes in the background
+     * when they or the change list changed, and re-renders once it is ready.
+     * A later request wins over an earlier one.
+     */
+    private suggest(checked: GitChange[]): void {
+        const git = this.git;
+        const pane = this.pane;
+        const key = checked.map((c) => `${c.kind}${c.path}`).join("\n");
+        const asked = pane.suggestFor;
+        if (asked !== null && asked.list === git.changes && asked.key === key)
+            return;
+        const ask = { list: git.changes, key };
+        pane.suggestFor = ask;
+        pane.pending = true;
+        const vault = this.plugin.app.vault;
+        const read = (path: string) =>
+            vault.adapter.read(path).catch(() => undefined);
+        // A slow suggestion counts as none, so the commit button turns on.
+        const asking = gatherSuggestion({
+            changes: checked,
+            readConfig: () => read("project-config.md"),
+            listFolders: (path) => {
+                const dir = vault.getAbstractFileByPath(path);
+                return dir instanceof TFolder
+                    ? dir.children
+                          .filter((c) => c instanceof TFolder)
+                          .map((c) => c.name)
+                    : [];
+            },
+            baseText: (path) => git.baseText(path),
+            readText: read,
+            root: git.root ?? "",
+        });
+        void withDeadline(asking, SUGGEST_MS, "")
+            .then((text) => {
+                if (pane.suggestFor !== ask) return;
+                pane.pending = false;
+                pane.suggested = text;
+                this.rerender();
+            })
+            .catch(() => undefined);
     }
 
     /**
