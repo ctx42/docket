@@ -387,7 +387,7 @@ describe("run", { timeout: 30_000 }, () => {
         const tools = await client.listTools();
 
         // --- Then ---
-        expect(tools.tools).toHaveLength(5);
+        expect(tools.tools).toHaveLength(6);
         const have = await call(client, "get_doc", {
             id: "shop/catalog/epub.md",
         });
@@ -539,7 +539,7 @@ describe("run", { timeout: 30_000 }, () => {
         expect(res.isError).toBeFalsy();
         expect(res.structuredContent).toEqual({ gap_id: "gap-0001" });
         const tools = await client.listTools();
-        expect(tools.tools).toHaveLength(13);
+        expect(tools.tools).toHaveLength(14);
         await client.close();
 
         srv.ctl.abort();
@@ -650,7 +650,7 @@ describe("run", { timeout: 30_000 }, () => {
         expect(textOf(gls)).not.toContain("Users");
 
         // --- Then --- MCP adds glossary_terms and the gap tools.
-        expect((await client.listTools()).tools).toHaveLength(14);
+        expect((await client.listTools()).tools).toHaveLength(15);
         await client.close();
 
         srv.ctl.abort();

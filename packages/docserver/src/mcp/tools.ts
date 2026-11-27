@@ -30,12 +30,13 @@ import {
     isGapError,
     type Patch,
 } from "../gaps/gaps.ts";
-import type { Glossary } from "../glossary/glossary.ts";
+import type { Glossary, Term } from "../glossary/glossary.ts";
 import { encodeJSON, type GoJSON } from "../gocompat/json.ts";
 import { goQuote } from "../gocompat/strconv.ts";
 import { trimSpace } from "../gocompat/strings.ts";
 import { formatRFC3339Nano } from "../gocompat/time.ts";
 import { utf8Decode, utf8Encode } from "../gocompat/utf8.ts";
+import { lint, RULES, type Rule } from "../lint/lint.ts";
 import { MAX_K } from "../search/retrieval.ts";
 import { CanceledError, type Signal } from "../util/cancel.ts";
 import type { IndexState, IndexTracker } from "../watch/status.ts";
@@ -179,6 +180,7 @@ export class Tools {
             const out = await this.deps.engine.checkRefs(refs);
             return { refs: out.map(refJSON) };
         });
+        this.handlers.set("lint_srd", (a) => this.lintSrd(a));
         this.handlers.set("list_docs", async (a) =>
             this.listDocs(str(a, "folder"), a["fields"]),
         );
@@ -336,6 +338,47 @@ export class Tools {
             title: doc.title,
             source_url: omitEmpty(doc.sourceURL),
             text: doc.text,
+        };
+    }
+
+    private async lintSrd(a: Args) {
+        const ref = str(a, "doc");
+        if (ref.includes("#"))
+            throw new ToolError(
+                "doc must name a whole document, without #section",
+            );
+        const rules = list(a, "rules");
+        if (a["rules"] !== undefined && rules.length === 0)
+            throw new ToolError(
+                "rules must name at least one rule; omit it for every rule",
+            );
+        for (const r of rules) {
+            if (!(RULES as readonly string[]).includes(r))
+                throw new ToolError(
+                    `unknown rule ${goQuote(r)}; rules are: ${RULES.join(", ")}`,
+                );
+        }
+        const doc = await this.deps.engine.getDoc(ref);
+        const gls = this.deps.glossary;
+        const terms: Term[] = gls === undefined ? [] : await gls.terms("");
+        const hits = lint({
+            path: doc.path,
+            text: doc.text,
+            terms,
+            isGlossary: (p) => gls?.covers(p) ?? false,
+            ...(rules.length === 0 ? {} : { rules: rules as Rule[] }),
+        });
+        return {
+            id: doc.id,
+            path: doc.path,
+            hits: hits.map((h) => ({
+                rule: h.rule,
+                line: h.line,
+                col: h.col,
+                anchor: h.anchor,
+                text: h.text,
+                message: h.message,
+            })),
         };
     }
 

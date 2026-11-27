@@ -87,3 +87,7 @@ knowledge base, gap drafts.
   section, and suggests where a lost one may have moved.
 - Narrow a search to one folder with `folder`, for example `kb`. Read one
   section with `get_doc` and `<id>#<anchor>`.
+- Check a requirements draft with `lint_srd`. It lists mechanical defects
+  with their line and column: extra spaces, stray HTML tags, requirement id
+  markup, and glossary terms that are capitalized, linked late, or linked
+  twice. Each hit is a candidate; a reviewer decides whether to fix it.

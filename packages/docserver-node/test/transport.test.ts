@@ -99,6 +99,7 @@ describe("Streamable HTTP", () => {
         expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
             "check_refs",
             "get_doc",
+            "lint_srd",
             "list_docs",
             "search",
         ]);

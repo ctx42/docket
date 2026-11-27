@@ -23,6 +23,7 @@ import {
     connect,
     contentText,
     decode,
+    engineOver,
     glossaryEngine,
     identityEngine,
     newEngine,
@@ -66,9 +67,14 @@ describe("tools/list", () => {
         const have = await names(client);
 
         // --- Then ---
-        expect(have).toHaveLength(4);
+        expect(have).toHaveLength(5);
         expect(have).toEqual(
-            expect.arrayContaining(["search", "get_doc", "list_docs"]),
+            expect.arrayContaining([
+                "search",
+                "get_doc",
+                "list_docs",
+                "lint_srd",
+            ]),
         );
     });
 
@@ -86,7 +92,7 @@ describe("tools/list", () => {
         const have = await names(client);
 
         // --- Then ---
-        expect(have).toHaveLength(12);
+        expect(have).toHaveLength(13);
         expect(have).toEqual(
             expect.arrayContaining([
                 "report_gap",
@@ -113,7 +119,7 @@ describe("tools/list", () => {
         const have = await names(client);
 
         // --- Then ---
-        expect(have).toHaveLength(5);
+        expect(have).toHaveLength(6);
         expect(have).toContain("glossary_terms");
         expect(have).not.toContain("report_gap");
     });
@@ -128,10 +134,16 @@ describe("tools/list", () => {
         const have = await names(client);
 
         // --- Then ---
-        expect(have).toEqual(["check_refs", "get_doc", "list_docs", "search"]);
+        expect(have).toEqual([
+            "check_refs",
+            "get_doc",
+            "lint_srd",
+            "list_docs",
+            "search",
+        ]);
     });
 
-    it("equals the Go server's tools/list and server info", async () => {
+    it("equals the frozen tools/list and server info", async () => {
         // --- Given ---
         const golden = readGolden<{
             serverInfo: { name: string; version: string };
@@ -787,6 +799,168 @@ describe("glossary_terms", () => {
         expect(res.isError).toBe(true);
         expect(contentText(res)).toBe("internal error");
         expect(logged).toHaveLength(1);
+    });
+});
+
+describe("lint_srd", () => {
+    /** SRD is a draft with one defect per rule family. */
+    const SRD = [
+        "# Scope",
+        "A backorder  waits.",
+        "",
+        "The Backorder ships.",
+        "**R-1 :** The system MUST ship.",
+    ].join("\n");
+
+    /** lintEngine is glossaryEngine plus the draft. */
+    async function lintEngine() {
+        const { engine } = await engineOver({
+            "glossary/main.md":
+                "## Backorder\n\nOrder for an out-of-stock title.\n",
+            "srd.md": SRD,
+        });
+        return engine;
+    }
+
+    it("lints a document against the glossary", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const glossary = new Glossary(engine, "shop/glossary");
+        const client = await connect({ engine, version: "x", glossary });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/srd.md" },
+        });
+
+        // --- Then ---
+        expect(res.isError).toBeFalsy();
+        const have = decode<{
+            id: string;
+            path: string;
+            hits: { rule: string; line: number }[];
+        }>(res);
+        expect(have.id).toBe("shop/srd.md");
+        expect(have.path).toBe("shop/srd.md");
+        expect(have.hits.map((h) => [h.rule, h.line])).toEqual([
+            ["link-first-use", 2],
+            ["double-space", 2],
+            ["term-case", 4],
+            ["id-format", 5],
+        ]);
+        expect(have.hits[1]).toEqual({
+            rule: "double-space",
+            line: 2,
+            col: 12,
+            anchor: "Scope",
+            text: "backorder  waits.",
+            message: "Two or more spaces where one belongs: keep one.",
+        });
+    });
+
+    it("keeps only the rules asked for", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const glossary = new Glossary(engine, "shop/glossary");
+        const client = await connect({ engine, version: "x", glossary });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/srd.md", rules: ["id-format"] },
+        });
+
+        // --- Then ---
+        const have = decode<{ hits: { rule: string }[] }>(res);
+        expect(have.hits.map((h) => h.rule)).toEqual(["id-format"]);
+    });
+
+    it("runs no glossary rule without a glossary", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const client = await connect({ engine, version: "x" });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/srd.md" },
+        });
+
+        // --- Then ---
+        const have = decode<{ hits: { rule: string }[] }>(res);
+        expect(have.hits.map((h) => h.rule)).toEqual([
+            "double-space",
+            "id-format",
+        ]);
+    });
+
+    it("rejects an empty rule list", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const client = await connect({ engine, version: "x" });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/srd.md", rules: [] },
+        });
+
+        // --- Then ---
+        expect(res.isError).toBe(true);
+        expect(contentText(res)).toBe(
+            "rules must name at least one rule; omit it for every rule",
+        );
+    });
+
+    it("rejects an unknown rule", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const client = await connect({ engine, version: "x" });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/srd.md", rules: ["nope"] },
+        });
+
+        // --- Then ---
+        expect(res.isError).toBe(true);
+        expect(contentText(res)).toContain('unknown rule "nope"');
+    });
+
+    it("rejects a section reference", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const client = await connect({ engine, version: "x" });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/srd.md#scope" },
+        });
+
+        // --- Then ---
+        expect(res.isError).toBe(true);
+        expect(contentText(res)).toBe(
+            "doc must name a whole document, without #section",
+        );
+    });
+
+    it("reports an unknown document", async () => {
+        // --- Given ---
+        const engine = await lintEngine();
+        const client = await connect({ engine, version: "x" });
+
+        // --- When ---
+        const res = await client.callTool({
+            name: "lint_srd",
+            arguments: { doc: "shop/none.md" },
+        });
+
+        // --- Then ---
+        expect(res.isError).toBe(true);
+        expect(contentText(res)).toBe("document not found: shop/none.md");
     });
 });
 

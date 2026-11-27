@@ -288,6 +288,69 @@
       }
     },
     {
+      "description": "Lint a requirements document for mechanical defects and return each hit with its rule, 1-based line and column, anchor (the line's requirement id, else the last heading), the text as the file holds it, and a message naming the fix. Rules: double-space, trailing-space, space-before-punct, stray-html (formatting tags outside code; \u003cbr\u003e allowed in tables), id-format (requirement id markup other than **ID:** and a space), id-suffix (ids with a letter after the number, reported once), id-duplicate, and, with a glossary: term-case (a glossary term capitalized in running text, reported once per term with every line), link-first-use (a glossary term's first use not linked to its entry), link-repeat (a later link to the same entry), link-glossary-target (a link to a glossary page without an entry, or to an anchor no entry has). No rule reads code, front matter, fences, comment callouts, or HTML comments. The glossary rules also skip headings, the lines before the first heading, images, web addresses, quoted terms, the text of links to other pages, bold label lines, terms the document's own glossary section defines, and names holding an acronym. A term-case hit names the glossary document that defines the term. Hits are candidates: a reviewer decides which are defects.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "doc": {
+            "type": "string",
+            "description": "the document's id or path, without #section"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "run only these rules; omit for every rule"
+          }
+        },
+        "required": ["doc"],
+        "additionalProperties": false
+      },
+      "name": "lint_srd",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "hits": {
+            "type": ["null", "array"],
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "col": {
+                  "type": "integer"
+                },
+                "anchor": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": ["rule", "line", "col", "anchor", "text", "message"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "path", "hits"],
+        "additionalProperties": false
+      }
+    },
+    {
       "description": "List the id, path, trust rank, and title of every document in the corpus, or of one folder; with fields, also each document's values of those fields.",
       "inputSchema": {
         "type": "object",
