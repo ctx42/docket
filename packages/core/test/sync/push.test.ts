@@ -833,6 +833,188 @@ describe("Pusher.pushOne with whitespace inside emphasis", () => {
     });
 });
 
+describe("Pusher.pushOne round trip with stray whitespace", () => {
+    /** label is a bold label and the plain text after it, gap between. */
+    const label = (name: string, gap: string, rest: string): Node[] => [
+        { type: "text", text: name, marks: [{ type: "strong" }] },
+        { type: "text", text: `${gap}${rest}` },
+    ];
+
+    /**
+     * spaced is a page with both whitespace defects an SRD keeps getting back,
+     * in each place an SRD holds them: headings ending in a space, and bold
+     * labels the plain text after them starts with gap — in a paragraph, a
+     * list item after a mention, a table cell, and under an inline comment.
+     */
+    const spaced = (gap: string): Node =>
+        docOf(
+            {
+                type: "heading",
+                attrs: { level: 2, localId: "h1" },
+                content: [{ type: "text", text: "Glossary " }],
+            },
+            {
+                type: "paragraph",
+                attrs: { localId: "p1" },
+                content: label("EXP-21:", gap, "When it fails. "),
+            },
+            {
+                type: "bulletList",
+                attrs: { localId: "l1" },
+                content: [
+                    {
+                        type: "listItem",
+                        attrs: { localId: "i1" },
+                        content: [
+                            {
+                                type: "paragraph",
+                                attrs: { localId: "p2" },
+                                content: [
+                                    {
+                                        type: "mention",
+                                        attrs: { id: "u1", text: "@Enzo" },
+                                    },
+                                    { type: "text", text: " " },
+                                    ...label(":", gap, "Review the flow."),
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                type: "table",
+                attrs: { localId: "t1" },
+                content: [
+                    {
+                        type: "tableRow",
+                        content: [
+                            {
+                                type: "tableHeader",
+                                content: [para("c1", "Key")],
+                            },
+                        ],
+                    },
+                    {
+                        type: "tableRow",
+                        content: [
+                            {
+                                type: "tableCell",
+                                content: [
+                                    {
+                                        type: "paragraph",
+                                        attrs: { localId: "c2" },
+                                        content: label("UI-1:", gap, "Show."),
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                type: "paragraph",
+                attrs: { localId: "p3" },
+                content: label("UIF-2:", gap, "During setup.").map((n) => ({
+                    ...n,
+                    marks: [
+                        ...(n.marks ?? []),
+                        { type: "annotation", attrs: { id: "M1" } },
+                    ],
+                })),
+            },
+        );
+
+    /** render renders doc at version as a pull writes the note. */
+    const render = (version: number, doc: Node): string =>
+        obsidianFlavor.render(newADF(cacheWrapper(version, doc)), {
+            assets: {},
+            links: null,
+        })[0];
+
+    /** pulled seeds the note and cache as a pull of doc at version would. */
+    async function pulled(
+        fs: MemFS,
+        version: number,
+        doc: Node,
+    ): Promise<string> {
+        const md = render(version, doc);
+        await fs.write("/vault/p.md", md);
+        await fs.write(
+            `/data/cache/p.v${version}.json`,
+            cacheWrapper(version, doc),
+        );
+        await fs.write(`/data/cache/p.v${version}.md`, md);
+        return md;
+    }
+
+    /** sentDoc returns the ADF of the stub's single PUT. */
+    function sentDoc(stub: StubHttpClient): Node {
+        const puts = stub.requests.filter((r) => r.method === "PUT");
+        expect(puts).toHaveLength(1);
+        const payload = JSON.parse(String(puts[0]?.body));
+        return JSON.parse(payload.body.value) as Node;
+    }
+
+    /** texts returns the text of every text node in the tree rooted at nod. */
+    const texts = (nod: Node): string[] => [
+        ...(nod.text === undefined ? [] : [nod.text]),
+        ...(nod.content ?? []).flatMap(texts),
+    ];
+
+    /**
+     * defects returns the lines of md outside tables (their cells are padded)
+     * that end in a space or hold two spaces between words.
+     */
+    const defects = (md: string): string[] =>
+        md
+            .split("\n")
+            .filter((ln) => !ln.startsWith("|"))
+            .filter((ln) => / $|\S {2}\S/.test(ln));
+
+    it("keeps both defects out after pull, fix, push, pull", async () => {
+        const fs = new MemFS();
+        const md = await pulled(fs, 3, spaced("  "));
+        expect(md).toContain("## Glossary\n");
+        expect(md.match(/\*\* {2}\S/g)).toHaveLength(4);
+        await fs.write("/vault/p.md", md.replaceAll(/\*\* {2}/g, "** "));
+        const stub = new StubHttpClient()
+            .on("GET", pageURL, { body: livePage(3, spaced("  ")) })
+            .on("PUT", putURL, { status: 200 });
+
+        const have = await pusherFor(stub, fs).pushOne("/vault/p.md");
+
+        expect(have.changed).toBe(true);
+        const sent = sentDoc(stub);
+        expect(texts(sent).filter((s) => s.includes("  "))).toEqual([]);
+        const refreshed = await fs.readText("/vault/p.md");
+        const repulled = render(4, sent);
+        for (const out of [refreshed, repulled]) {
+            expect(out).toContain(
+                "## Glossary\n\n**EXP-21:** When it fails.\n",
+            );
+            expect(out).toContain("`adf:@Enzo` **:** Review the flow.");
+            expect(out).toContain("**UI-1:** Show.");
+            expect(out).toContain("**UIF-2:** During setup.");
+            expect(defects(out)).toEqual([]);
+        }
+    });
+
+    it("keeps the spaces a page holds as text on an untouched push", async () => {
+        const fs = new MemFS();
+        const md = await pulled(fs, 3, spaced("  "));
+        const stub = new StubHttpClient()
+            .on("GET", pageURL, { body: livePage(3, spaced("  ")) })
+            .on("PUT", putURL, { status: 200 });
+
+        const have = await pusherFor(stub, fs).pushOne("/vault/p.md");
+
+        expect(have.changed).toBe(false);
+        expect(stub.requests.some((r) => r.method === "PUT")).toBe(false);
+        expect(await fs.readText("/vault/p.md")).toBe(md);
+    });
+});
+
 describe("Pusher.pushOne with inline comments", () => {
     // commented is a paragraph whose words "data type name" carry comment M1.
     const commented = docOf({
