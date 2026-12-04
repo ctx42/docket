@@ -726,10 +726,18 @@ export class Puller {
             return wrote ? "wrote" : "kept";
         }
 
-        const result = mergeThreeWay(base ?? "", localBody, remoteFm.body, {
+        const labels = {
             local: "local (your edits)",
             remote: `remote (Confluence v${page.version})`,
-        });
+            base:
+                base === null ? "base (not cached)" : `base (v${noteVersion})`,
+        };
+        const result = mergeThreeWay(
+            base ?? "",
+            localBody,
+            remoteFm.body,
+            labels,
+        );
         // A three-way merge whose result reproduces the note byte-for-byte means
         // the remote body was unchanged and the note's only real content was its
         // edits — keep them (and any overlay they already carry). The

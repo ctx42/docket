@@ -7,6 +7,7 @@ import { hasConflictMarkers, mergeThreeWay } from "../../src/sync/merge.ts";
 const labels = {
     local: "local (your edits)",
     remote: "remote (Confluence v2)",
+    base: "base (v1)",
 };
 const merge = (base: string, local: string, remote: string) =>
     mergeThreeWay(base, local, remote, labels);
@@ -54,6 +55,8 @@ describe("mergeThreeWay", () => {
                 "a",
                 "<<<<<<< local (your edits)",
                 "X",
+                "||||||| base (v1)",
+                "b",
                 "=======",
                 "Y",
                 ">>>>>>> remote (Confluence v2)",
@@ -70,6 +73,7 @@ describe("mergeThreeWay", () => {
                 "a",
                 "<<<<<<< local (your edits)",
                 "N",
+                "||||||| base (v1)",
                 "=======",
                 "M",
                 ">>>>>>> remote (Confluence v2)",
@@ -103,6 +107,7 @@ describe("mergeThreeWay", () => {
             [
                 "<<<<<<< local (your edits)",
                 "local body",
+                "||||||| base (v1)",
                 "=======",
                 "remote body",
                 ">>>>>>> remote (Confluence v2)",
@@ -146,6 +151,111 @@ describe("mergeThreeWay (overlapping hunks)", () => {
             expect(have.text.endsWith("\ne")).toBe(true);
         });
     }
+});
+
+describe("mergeThreeWay (paragraphs paired by content)", () => {
+    // Confluence inserts ACT-2 and renumbers the old ACT-2 to ACT-3, while the
+    // user links a word in that same old ACT-2.
+    const base = [
+        "**ACT-1:** The panel MUST list pins.",
+        "",
+        "**ACT-2:** The panel MUST show the measurement date per row.",
+        "",
+        "End.",
+    ].join("\n");
+    const local = [
+        "**ACT-1:** The panel MUST list pins.",
+        "",
+        "**ACT-2:** The panel MUST show the [measurement date](g.md) per row.",
+        "",
+        "End.",
+    ].join("\n");
+    const remote = [
+        "**ACT-1:** The panel MUST list pins.",
+        "",
+        "**ACT-2:** The panel MUST sort pins by name.",
+        "",
+        "**ACT-3:** The panel MUST show the measurement date per row.",
+        "",
+        "End.",
+    ].join("\n");
+
+    it("merges an edit into a paragraph the other side renumbered", () => {
+        const have = merge(base, local, remote);
+
+        expect(have.conflict).toBe(false);
+        expect(have.text).toBe(
+            [
+                "**ACT-1:** The panel MUST list pins.",
+                "",
+                "**ACT-2:** The panel MUST sort pins by name.",
+                "",
+                "**ACT-3:** The panel MUST show the [measurement date](g.md) per row.",
+                "",
+                "End.",
+            ].join("\n"),
+        );
+    });
+
+    it("conflicts only on the paragraph both sides changed in the same words", () => {
+        const mine = local.replace("per row", "per line");
+        const theirs = remote.replace("per row", "per cell");
+
+        const have = merge(base, mine, theirs);
+
+        expect(have.conflict).toBe(true);
+        expect(have.text).toBe(
+            [
+                "**ACT-1:** The panel MUST list pins.",
+                "",
+                "**ACT-2:** The panel MUST sort pins by name.",
+                "",
+                "<<<<<<< local (your edits)",
+                "**ACT-2:** The panel MUST show the [measurement date](g.md) per line.",
+                "||||||| base (v1)",
+                "**ACT-2:** The panel MUST show the measurement date per row.",
+                "=======",
+                "**ACT-3:** The panel MUST show the measurement date per cell.",
+                ">>>>>>> remote (Confluence v2)",
+                "",
+                "End.",
+            ].join("\n"),
+        );
+    });
+
+    it("conflicts when one side deletes a paragraph the other edits", () => {
+        const mine = base.replace("per row", "per line");
+        const theirs = [
+            "**ACT-1:** The panel MUST list pins.",
+            "",
+            "End.",
+        ].join("\n");
+
+        const have = merge(base, mine, theirs);
+
+        expect(have.conflict).toBe(true);
+        expect(have.text).toBe(
+            [
+                "**ACT-1:** The panel MUST list pins.",
+                "",
+                "<<<<<<< local (your edits)",
+                "**ACT-2:** The panel MUST show the measurement date per line.",
+                "",
+                "||||||| base (v1)",
+                "**ACT-2:** The panel MUST show the measurement date per row.",
+                "",
+                "=======",
+                ">>>>>>> remote (Confluence v2)",
+                "End.",
+            ].join("\n"),
+        );
+    });
+
+    it("conflicts on edits to neighbouring words", () => {
+        const have = merge("one two three", "one 2 three", "one two 3");
+
+        expect(have.conflict).toBe(true);
+    });
 });
 
 describe("hasConflictMarkers", () => {
