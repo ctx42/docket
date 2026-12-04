@@ -12,6 +12,7 @@ import {
 import {
     addIcon,
     FileSystemAdapter,
+    FileView,
     type Menu,
     Notice,
     Plugin,
@@ -19,6 +20,7 @@ import {
     type TAbstractFile,
     TFile,
     TFolder,
+    type WorkspaceLeaf,
 } from "obsidian";
 import { NodeGitExec } from "./adapters/git.ts";
 import { loadDeviceToken, writePointer, writeToken } from "./device-state.ts";
@@ -72,6 +74,7 @@ import {
     saveToken,
 } from "./settings/store.ts";
 import { docketSettingTab } from "./settings/tab.ts";
+import { errorMessage } from "./settings/tab-model.ts";
 import { BarBaseFeature } from "./ui/bar-base-feature.ts";
 import { SyncController } from "./ui/controller.ts";
 import {
@@ -93,6 +96,7 @@ import {
     replyTarget,
 } from "./ui/note-actions.ts";
 import { pagePreflight, toDest } from "./ui/operations.ts";
+import { redrawLeaf } from "./ui/redraw.ts";
 import { barText, statusCounts } from "./ui/summary.ts";
 import { docketView, VIEW_TYPE } from "./ui/view.ts";
 
@@ -650,6 +654,16 @@ export default class docketPlugin extends Plugin {
             "Copy Confluence link of current note",
             copyLink,
         );
+        this.addCommand({
+            id: "docket-redraw-tab",
+            name: "Redraw current tab",
+            checkCallback: (checking) => {
+                const view = this.app.workspace.getActiveViewOfType(FileView);
+                if (view === null) return false;
+                if (!checking) void this.redrawTab(view.leaf);
+                return true;
+            },
+        });
     }
 
     /**
@@ -673,6 +687,18 @@ export default class docketPlugin extends Plugin {
             return;
         }
         await this.controller.reply(file, ref);
+    }
+
+    /**
+     * redrawTab renders a tab again so its images load from disk; Obsidian
+     * keeps showing an old picture after the file changes.
+     */
+    private async redrawTab(leaf: WorkspaceLeaf): Promise<void> {
+        try {
+            await redrawLeaf(leaf);
+        } catch (err) {
+            new Notice(`docket: redraw failed: ${errorMessage(err)}`);
+        }
     }
 
     /** activeNote is the active Markdown note, or null. */
