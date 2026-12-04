@@ -420,6 +420,61 @@ describe("status command", () => {
         );
     });
 
+    it("refuses a path that holds no managed note", async () => {
+        const fs = await vault();
+        await pulled(fs, "wiki/Same.md", "1", 5);
+        const { ctx, streams } = ctxFor(
+            ["status", "w/wiki/Same.md", ...CONFIG_ARG],
+            fs,
+            secretsEnv("/w"),
+            new StubHttpClient(),
+        );
+
+        expect(await main(ctx)).toBe(EXIT_ERR);
+        expect(streams.outText()).toBe("");
+        expect(streams.errText()).toContain(
+            "no managed note at w/wiki/Same.md (looked in /w/w/wiki/Same.md; " +
+                "a relative path starts at the sync root /w)",
+        );
+    });
+
+    it("lists an ignored note under a path with --ignored", async () => {
+        const fs = await vault();
+        await fs.write(
+            "/w/wiki/Mine.md",
+            "---\ntitle: Mine\ndocket_mode: ignore-push\n---\nx\n",
+        );
+        const { ctx, streams } = ctxFor(
+            ["status", "--ignored", "wiki/Mine.md", ...CONFIG_ARG],
+            fs,
+            secretsEnv("/w"),
+            new StubHttpClient(),
+        );
+
+        expect(await main(ctx)).toBe(EXIT_OK);
+        expect(streams.outText()).toBe(
+            "Ignored (1):\n  ignored  wiki/Mine.md\n\n" +
+                "docket: everything up to date\n",
+        );
+    });
+
+    it("reports an unchanged note under a path as up to date", async () => {
+        const fs = await vault();
+        await pulled(fs, "wiki/Same.md", "1", 5);
+        const http = new StubHttpClient().on("GET", bulkURL("1"), {
+            body: bulk(["1", 5]),
+        });
+        const { ctx, streams } = ctxFor(
+            ["status", "/w/wiki/Same.md", ...CONFIG_ARG],
+            fs,
+            secretsEnv("/w"),
+            http,
+        );
+
+        expect(await main(ctx)).toBe(EXIT_OK);
+        expect(streams.outText()).toBe("docket: everything up to date\n");
+    });
+
     it("reports everything up to date when nothing is pending", async () => {
         const fs = await vault();
         await pulled(fs, "wiki/Same.md", "1", 5);

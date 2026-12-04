@@ -326,10 +326,37 @@ export async function runStatus(
             ),
         };
     }
+    const scope = opts.scope;
+    if (
+        scope !== undefined &&
+        isClean(report) &&
+        report.ignored.length === 0 &&
+        !(await holdsManaged(d, scope))
+    ) {
+        return {
+            out: "",
+            error: new Error(
+                `no managed note at ${selected} (looked in ${scope}; ` +
+                    `a relative path starts at the sync root ` +
+                    `${d.config.syncRoot})`,
+            ),
+        };
+    }
     if (interactive === null) {
         return { out: statusReport(report, d.config.syncRoot), error: null };
     }
     return actOnStatus(d, report, interactive);
+}
+
+/**
+ * holdsManaged reports whether `scope`, an absolute note or directory path, is
+ * a managed note or holds one, so a mistyped path is refused, not reported as
+ * up to date.
+ */
+async function holdsManaged(d: CliDeps, scope: string): Promise<boolean> {
+    const dir = scope.endsWith("/") ? scope : `${scope}/`;
+    const dests = await managedPushDests(d.fs, d.yaml, d.config);
+    return dests.some((dest) => dest === scope || dest.startsWith(dir));
 }
 
 /**

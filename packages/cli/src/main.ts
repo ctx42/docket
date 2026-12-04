@@ -702,9 +702,11 @@ const COMMAND_USAGE: Record<ConfigCommand, string> = {
         "would refuse, with the reason), To pull (pages Confluence moved ahead of\n" +
         "the local base), and Diverged (both). A note counts as changed only when\n" +
         "a push would actually change its page. With [path] — a note or a\n" +
-        "directory under the sync root — report only notes at or under it. A base\n" +
-        "version missing from the cache is fetched and cached. Fails when\n" +
-        "Confluence cannot be reached; exits 0 otherwise, changes pending or not.\n" +
+        "directory under the sync root — report only notes at or under it; a\n" +
+        "relative path starts at the sync root, and a path that holds no\n" +
+        "managed note fails. A base version missing from the cache is fetched\n" +
+        "and cached. Fails when Confluence cannot be reached; exits 0\n" +
+        "otherwise, changes pending or not.\n" +
         "\nFlags:\n" +
         FLAGS_COMMON +
         "  --ignored           Also list notes push never touches (ignore-push).\n" +
