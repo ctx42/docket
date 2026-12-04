@@ -159,3 +159,8 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   nothing shifts.
 - Rejected for the Last run list: groups by outcome, one flat line per note,
   filter chips, source-control letters, and expand/collapse by depth level.
+- Git tab change list: the same folder tree (merged single-folder chains,
+  folders closed unless the list holds at most `SMALL_RUN` changes, the
+  hover expand/collapse pair, a count flair), sub-folders before files.
+  Each folder row has a checkbox that ticks or unticks every change under
+  it, showing a dash when only some are ticked.
