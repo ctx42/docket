@@ -1604,3 +1604,186 @@ div:hover > .docket-sign-topdelete {
     max-height: none;
     margin-top: 0;
 }
+
+/* Conflict card (render/conflict-card.ts): a pull conflict in Live Preview.
+   UX: yours is blue, Confluence orange, removed text struck and faint; never
+   tell the sides apart by red against green. */
+.docket-conflict {
+    margin: 0 -14px 16px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    background: var(--background-secondary);
+    font-family: var(--font-interface);
+    white-space: normal;
+}
+
+.docket-conflict-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--background-modifier-border);
+    font-size: var(--font-ui-small);
+}
+
+.docket-conflict-icon {
+    display: inline-flex;
+    color: var(--text-warning);
+}
+
+.docket-conflict-icon svg,
+.docket-conflict-foot button svg {
+    width: 14px;
+    height: 14px;
+}
+
+.docket-conflict-title {
+    font-weight: var(--font-semibold);
+}
+
+.docket-conflict-sub,
+.docket-conflict-who span,
+.docket-conflict-empty {
+    color: var(--text-faint);
+}
+
+.docket-conflict-gap {
+    flex: 1;
+}
+
+.docket-conflict-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.docket-conflict-step.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+.docket-conflict-row {
+    display: flex;
+    gap: 12px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--background-modifier-border-hover);
+}
+
+.docket-conflict-row.is-yours {
+    box-shadow: inset 3px 0 0 rgba(var(--color-blue-rgb), 0.8);
+}
+
+.docket-conflict-row.is-remote {
+    box-shadow: inset 3px 0 0 rgba(var(--color-orange-rgb), 0.85);
+    border-bottom: 0;
+}
+
+.docket-conflict-who {
+    flex: 0 0 118px;
+    padding-top: 3px;
+    font-size: var(--font-ui-smaller);
+    line-height: 1.35;
+}
+
+.docket-conflict-who b {
+    display: block;
+    font-size: var(--font-ui-small);
+}
+
+.docket-conflict-row.is-base .docket-conflict-who b {
+    color: var(--text-faint);
+}
+
+.docket-conflict-row.is-yours .docket-conflict-who b {
+    color: rgb(var(--color-blue-rgb));
+}
+
+.docket-conflict-row.is-remote .docket-conflict-who b {
+    color: rgb(var(--color-orange-rgb));
+}
+
+.docket-conflict-text {
+    flex: 1;
+    font-family: var(--font-text);
+    font-size: var(--font-text-size);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.docket-conflict-row.is-base .docket-conflict-text {
+    color: var(--text-muted);
+}
+
+.docket-conflict-text .is-del {
+    margin-right: 3px;
+    color: var(--text-faint);
+    text-decoration: line-through;
+}
+
+.docket-conflict-link {
+    color: var(--link-color);
+    text-decoration: underline;
+}
+
+.docket-conflict-row.is-yours .is-add {
+    border-bottom: 2px solid rgba(var(--color-blue-rgb), 0.75);
+    border-radius: 2px;
+    background: rgba(var(--color-blue-rgb), 0.22);
+}
+
+.docket-conflict-row.is-remote .is-add {
+    border-bottom: 2px solid rgba(var(--color-orange-rgb), 0.8);
+    border-radius: 2px;
+    background: rgba(var(--color-orange-rgb), 0.22);
+}
+
+.docket-conflict-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--background-modifier-border);
+}
+
+.docket-conflict-foot button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.docket-conflict-foot button span {
+    display: inline-flex;
+}
+
+.docket-conflict-foot .docket-conflict-hand {
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+}
+
+.docket-conflict-hint {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+}
+
+.docket-conflict.is-reading {
+    margin: 0 0 16px;
+}
+
+.docket-conflict.is-reading .docket-conflict-foot {
+    gap: 6px;
+}
+
+.docket-conflict-hint svg {
+    width: 14px;
+    height: 14px;
+    vertical-align: -2px;
+}
+
+.docket-conflict-hidden {
+    display: none;
+}

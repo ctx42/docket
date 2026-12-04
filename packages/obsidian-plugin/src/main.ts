@@ -41,6 +41,8 @@ import {
     barTip as mcpBarTip,
     shown as mcpShown,
 } from "./mcp/status.ts";
+import { conflictCards } from "./render/conflict-card.ts";
+import { conflictReadingPostProcessor } from "./render/conflict-reading.ts";
 import { indentViewPlugin } from "./render/indent-livepreview.ts";
 import { indentPostProcessor } from "./render/indent-reading.ts";
 import {
@@ -206,6 +208,10 @@ export default class docketPlugin extends Plugin {
 
         this.addSettingTab(new docketSettingTab(this.app, this));
         this.registerEditorExtension(indentViewPlugin);
+        this.registerEditorExtension(conflictCards);
+        this.registerMarkdownPostProcessor(
+            conflictReadingPostProcessor(this.app),
+        );
         this.registerMarkdownPostProcessor(indentPostProcessor);
         const replies = this.replyHost();
         this.registerEditorExtension(replyButtonsPlugin(replies));

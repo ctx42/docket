@@ -164,3 +164,20 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   hover expand/collapse pair, a count flair), sub-folders before files.
   Each folder row has a checkbox that ticks or unticks every change under
   it, showing a dash when only some are ticked.
+- Conflict card: in Live Preview each conflict block a pull left in a note
+  shows as a card in place of its markers; Source mode keeps the markers.
+  Header: `alert-triangle`, "Conflict N of M", faint "<id> · changed on
+  both sides", a Before toggle (on by default, for every card), up/down
+  arrows. Rows: Before (faint, "vN · last pull"), Yours (blue 3 px bar, "not
+  pushed"), Confluence vN (orange 3 px bar). Each row shows inline Markdown
+  styled, its words marked against Before: added text tinted 22 % with a
+  2 px underline in the side's colour, removed text struck and faint.
+- Conflict card footer: Keep yours, Take Confluence, then "Use both" (CTA)
+  only when the two sides merge cleanly, else a ghost "Edit by hand" that
+  shows the raw markers with the cursor in the block.
+- Conflict card in Reading view: the same header and rows, Before always
+  shown, no toggle, arrows, or buttons; the footer is a faint pencil hint
+  "Switch to editing (Ctrl+E) to resolve."
+- Rejected for conflicts: a three-way merge tab, a conflict list in the side
+  panel, word marks inline in the note, and the Confluence version with your
+  edits as suggestions.
