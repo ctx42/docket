@@ -1704,6 +1704,18 @@ div:hover > .docket-sign-topdelete {
     color: rgb(var(--color-orange-rgb));
 }
 
+.docket-conflict-who a.docket-conflict-compare {
+    display: block;
+    margin-top: 4px;
+    color: var(--text-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--text-faint);
+}
+
+.docket-conflict-who a.docket-conflict-compare:hover {
+    color: var(--text-accent);
+}
+
 .docket-conflict-text {
     flex: 1;
     font-family: var(--font-text);

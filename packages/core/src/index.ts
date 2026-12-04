@@ -56,7 +56,10 @@ export {
     diffWords,
     type Pick,
     parseConflicts,
+    parseRemoteLabel,
+    type RemoteEdit,
     type Replacement,
+    remoteLabel,
     resolveConflict,
     type WordPart,
 } from "./sync/conflicts.ts";

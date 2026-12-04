@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from "vitest";
-import { rowRuns } from "../../src/render/conflict-text.ts";
+import {
+    compareURL,
+    remoteNote,
+    rowRuns,
+} from "../../src/render/conflict-text.ts";
 
 describe("rowRuns", () => {
     it("shows inline Markdown as styled text", () => {
@@ -62,5 +66,81 @@ describe("rowRuns", () => {
         const have = rowRuns(null, "a ** b [c");
 
         expect(have).toEqual([{ kind: "same", text: "a ** b [c", style: "" }]);
+    });
+});
+
+describe("remoteNote", () => {
+    it("names the version only when the label names no edit", () => {
+        expect(remoteNote("remote (Confluence v44)")).toEqual({
+            who: "Confluence v44",
+            note: "",
+            title: "",
+        });
+    });
+
+    it("names the author, version, and day of one edit", () => {
+        const have = remoteNote(
+            "remote (Confluence v44 · v43 Jan Kowalski 2026-12-02)",
+        );
+
+        expect(have).toEqual({
+            who: "Confluence v44",
+            note: "Jan Kowalski · v43 · 2026-12-02",
+            title: "v43 Jan Kowalski 2026-12-02",
+        });
+    });
+
+    it("names each author once and the span of versions", () => {
+        const have = remoteNote(
+            "remote (Confluence v44 · v41 Anna Nowak 2026-11-30 · " +
+                "v42 Jan Kowalski 2026-12-01 · v44 Anna Nowak 2026-12-02)",
+        );
+
+        expect(have.note).toBe("Anna Nowak, Jan Kowalski · v41–v44");
+        expect(have.title).toBe(
+            "v41 Anna Nowak 2026-11-30\nv42 Jan Kowalski 2026-12-01\n" +
+                "v44 Anna Nowak 2026-12-02",
+        );
+    });
+
+    it("falls back to Confluence for a foreign label", () => {
+        expect(remoteNote("theirs").who).toBe("Confluence");
+    });
+});
+
+describe("compareURL", () => {
+    const NOTE = [
+        "---",
+        'docket_page_id: "2073296898"',
+        "docket_domain: acme.atlassian.net",
+        "---",
+        "body",
+    ].join("\n");
+
+    it("links Confluence's compare of the base and remote versions", () => {
+        const have = compareURL(
+            NOTE,
+            "base (v43)",
+            "remote (Confluence v44 · v44 Jan Kowalski 2026-12-02)",
+        );
+
+        expect(have).toBe(
+            "https://acme.atlassian.net/wiki/pages/diffpagesbyversion.action" +
+                "?pageId=2073296898&selectedPageVersions=43" +
+                "&selectedPageVersions=44",
+        );
+    });
+
+    it("gives no link without a base version", () => {
+        expect(compareURL(NOTE, null, "remote (Confluence v44)")).toBeNull();
+        expect(
+            compareURL(NOTE, "base (not cached)", "remote (Confluence v44)"),
+        ).toBeNull();
+    });
+
+    it("gives no link for a note without page id or domain", () => {
+        expect(
+            compareURL("body", "base (v43)", "remote (Confluence v44)"),
+        ).toBeNull();
     });
 });

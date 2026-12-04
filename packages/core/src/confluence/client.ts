@@ -75,6 +75,18 @@ export interface ConfluenceClientConfig {
     token: string;
 }
 
+/** VersionAuthor is one saved version of a page: who saved it and when. */
+export interface VersionAuthor {
+    /** The version number. */
+    number: number;
+    /** The account id of the version's author. */
+    authorId: string;
+    /** The author's display name; `""` when the lookup failed. */
+    author: string;
+    /** The ISO-8601 time the version was saved. */
+    createdAt: string;
+}
+
 /** PageData is the subset of a Confluence v2 page the sync layer reads. */
 export interface PageData {
     id: string;
@@ -351,6 +363,59 @@ export class ConfluenceClient {
             parentId: asStr(o["parentId"]),
             adf,
         };
+    }
+
+    /**
+     * fetchVersionAuthors returns the versions of page `id` newer than
+     * `after`, oldest first, each with its author's display name (`""` when
+     * the lookup fails) and save time. It reads the version list only, no
+     * bodies, and stops paging once a page of results reaches `after`.
+     */
+    async fetchVersionAuthors(
+        id: string,
+        after: number,
+    ): Promise<VersionAuthor[]> {
+        const out: VersionAuthor[] = [];
+        let addr = `${this.cfg.host}${PAGE_ENDPOINT}${id}/versions?limit=50`;
+        while (addr !== "") {
+            const resp = await this.get(addr);
+            if (!ok(resp.status)) {
+                throw new Error(`page ${id} versions: HTTP ${resp.status}`);
+            }
+            let pr: unknown;
+            try {
+                pr = JSON.parse(responseText(resp));
+            } catch (err) {
+                throw new Error(
+                    `decoding page ${id} versions: ${message(err)}`,
+                );
+            }
+            const o = asObj(pr);
+            let reached = false;
+            for (const r of asArr(o["results"])) {
+                const v = asObj(r);
+                const number = asInt(v["number"]);
+                if (number <= after) {
+                    reached = true;
+                    continue;
+                }
+                out.push({
+                    number,
+                    authorId: asStr(v["authorId"]),
+                    author: "",
+                    createdAt: asStr(v["createdAt"]),
+                });
+            }
+            addr = reached
+                ? ""
+                : nextURL(this.cfg.host, asStr(asObj(o["_links"])["next"]));
+        }
+        await Promise.all(
+            out.map(async (v) => {
+                v.author = await this.authorName(v.authorId);
+            }),
+        );
+        return out.sort((a, b) => a.number - b.number);
     }
 
     /**

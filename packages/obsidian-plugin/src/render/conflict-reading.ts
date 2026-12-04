@@ -40,7 +40,7 @@ export function conflictReadingPostProcessor(app: App): MarkdownPostProcessor {
         ctx.addChild(child);
         for (const p of plan) {
             if (p.kind === "card") {
-                readingCard(el, p.card, p.total);
+                readingCard(el, p.card, p.total, info.text);
                 continue;
             }
             void MarkdownRenderer.render(

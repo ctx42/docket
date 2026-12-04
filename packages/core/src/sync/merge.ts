@@ -23,8 +23,11 @@
 export interface MergeLabels {
     /** Label after `<<<<<<<` — the local side (the user's edits). */
     local: string;
-    /** Label after `>>>>>>>` — the remote side (Confluence). */
-    remote: string;
+    /**
+     * Label after `>>>>>>>` — the remote side (Confluence); a function makes
+     * one label per clash (it names who changed that block).
+     */
+    remote: string | ((clash: Clash) => string);
     /** Label after `|||||||` — the base (the last pulled version). */
     base: string;
 }
@@ -91,7 +94,11 @@ export function mergeThreeWay(
         out.push(...c.base);
         out.push(SPLIT);
         out.push(...c.remote);
-        out.push(`${THEIRS} ${labels.remote}`);
+        const remote =
+            typeof labels.remote === "string"
+                ? labels.remote
+                : labels.remote(c);
+        out.push(`${THEIRS} ${remote}`);
     }
     return { text: out.join("\n"), conflict };
 }

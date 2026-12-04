@@ -46,7 +46,9 @@ import type { Reporter } from "../ports/progress.ts";
 import { posixClean, posixDir, posixJoin } from "../util/path.ts";
 import { mapPool } from "../util/pool.ts";
 import { assetsFromDisk, fetchImages } from "./assets.ts";
+import { blameClash } from "./blame.ts";
 import { recordThreads, toRenderComments, writeRecord } from "./comments.ts";
+import { type RemoteEdit, remoteLabel } from "./conflicts.ts";
 import {
     collides,
     discoverFolder,
@@ -66,8 +68,14 @@ import {
     openLinkIndex,
     pageName,
 } from "./linkindex.ts";
-import { hasConflictMarkers, mergeThreeWay } from "./merge.ts";
+import { type Clash, hasConflictMarkers, mergeThreeWay } from "./merge.ts";
 import { splitFrontmatter } from "./push.ts";
+
+/**
+ * BLAME_MAX is the most Confluence versions since the last pull a conflict
+ * blame fetches; past it the markers name only the current version.
+ */
+const BLAME_MAX = 20;
 
 /** The default number of pages a batch pull fetches and renders at once. */
 export const PULL_CONCURRENCY = 8;
@@ -554,7 +562,7 @@ export class Puller {
         // would see "remote unchanged" and keep the stale note — which is why
         // toggling comments on never reached an already-pulled note. Refresh the
         // cache after, so the base stays the previous render during the merge.
-        const merge = await this.mergeIntoNote(page, dest, md, fetched);
+        const merge = await this.mergeIntoNote(page, dest, md, fetched, assets);
         const wroteCache = await writeIfChanged(this.d.fs, mdCache, md);
         // Record the inline threads the render drew, so a push can tell which
         // ones the user removed. A failed fetch drew none, so records none.
@@ -649,6 +657,7 @@ export class Puller {
         dest: string,
         remote: string,
         live: PageComments | undefined,
+        assets: Record<string, string>,
     ): Promise<"wrote" | "kept" | "merged" | "conflict"> {
         let local: string;
         try {
@@ -728,16 +737,32 @@ export class Puller {
 
         const labels = {
             local: "local (your edits)",
-            remote: `remote (Confluence v${page.version})`,
+            remote: remoteLabel(page.version, []),
             base:
                 base === null ? "base (not cached)" : `base (v${noteVersion})`,
         };
-        const result = mergeThreeWay(
+        let result = mergeThreeWay(
             base ?? "",
             localBody,
             remoteFm.body,
             labels,
         );
+        if (result.conflict && base !== null && page.version > noteVersion) {
+            const blame = await this.blame(
+                page,
+                dest,
+                assets,
+                noteVersion,
+                base,
+                stripCommentDecorations(remoteFm.body),
+            );
+            if (blame !== null) {
+                result = mergeThreeWay(base, localBody, remoteFm.body, {
+                    ...labels,
+                    remote: blame,
+                });
+            }
+        }
         // A three-way merge whose result reproduces the note byte-for-byte means
         // the remote body was unchanged and the note's only real content was its
         // edits — keep them (and any overlay they already carry). The
@@ -756,6 +781,62 @@ export class Puller {
             assembleNote(remoteFm.frontmatter, place(result.text)),
         );
         return result.conflict ? "conflict" : "merged";
+    }
+
+    /**
+     * blame returns a labeller that names, for each conflict block, the
+     * Confluence versions since `baseVersion` that changed it, with their
+     * authors and days. It renders each version in between (fetched, with the
+     * images of the current one) and compares them with {@link blameClash}.
+     * It returns null, so the markers name only the version, when the version
+     * list fails or more than {@link BLAME_MAX} versions came in.
+     */
+    private async blame(
+        page: Page,
+        dest: string,
+        assets: Record<string, string>,
+        baseVersion: number,
+        base: string,
+        remote: string,
+    ): Promise<((c: Clash) => string) | null> {
+        const count = page.version - baseVersion;
+        if (count > BLAME_MAX) return null;
+        try {
+            const versions = await this.d.client.fetchVersionAuthors(
+                page.id,
+                baseVersion,
+            );
+            const between: string[][] = [];
+            for (let v = baseVersion + 1; v < page.version; v++) {
+                const data = await this.d.client.fetchPage(page.id, v);
+                const doc = pageDoc({ ...page, version: v, adf: data.adf });
+                const md = renderNote(this.d, doc, dest, assets, undefined);
+                between.push(splitFrontmatter(md).body.split("\n"));
+            }
+            const chain = [base.split("\n"), ...between, remote.split("\n")];
+            const edit = (v: number): RemoteEdit => {
+                const info = versions.find((x) => x.number === v);
+                return {
+                    version: v,
+                    author: info?.author || info?.authorId || "unknown author",
+                    date: (info?.createdAt ?? "").slice(0, 10),
+                };
+            };
+            return (c) => {
+                const found = blameClash(chain, c.base, c.remote);
+                const at = found.length > 0 ? found : [count];
+                return remoteLabel(
+                    page.version,
+                    at.map((i) => edit(baseVersion + i)),
+                );
+            };
+        } catch (err) {
+            this.d.reporter.log(
+                `docket: page ${page.id}: naming who changed the ` +
+                    `conflict failed: ${message(err)}\n`,
+            );
+            return null;
+        }
     }
 
     /**

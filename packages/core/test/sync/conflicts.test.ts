@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
     diffWords,
     parseConflicts,
+    parseRemoteLabel,
+    remoteLabel,
     resolveConflict,
 } from "../../src/sync/conflicts.ts";
 
@@ -161,5 +163,50 @@ describe("diffWords", () => {
 
     it("returns nothing for two empty texts", () => {
         expect(diffWords("", "")).toEqual([]);
+    });
+});
+
+describe("remoteLabel", () => {
+    it("names only the version when no edit is known", () => {
+        expect(remoteLabel(44, [])).toBe("remote (Confluence v44)");
+    });
+
+    it("names each edit's version, author, and date", () => {
+        const have = remoteLabel(44, [
+            { version: 43, author: "Jan Kowalski", date: "2026-12-02" },
+            { version: 44, author: "Anna (QA) · x", date: "" },
+        ]);
+
+        expect(have).toBe(
+            "remote (Confluence v44 · v43 Jan Kowalski 2026-12-02 · v44 Anna QA x)",
+        );
+    });
+});
+
+describe("parseRemoteLabel", () => {
+    it("reads back what remoteLabel wrote", () => {
+        const edits = [
+            { version: 42, author: "Anna Nowak", date: "2026-12-01" },
+            { version: 43, author: "Jan Kowalski", date: "" },
+        ];
+
+        expect(parseRemoteLabel(remoteLabel(44, edits))).toEqual({
+            version: 44,
+            edits,
+        });
+    });
+
+    it("reads a label without edits", () => {
+        expect(parseRemoteLabel("remote (Confluence v44)")).toEqual({
+            version: 44,
+            edits: [],
+        });
+    });
+
+    it("reads no version from a foreign label", () => {
+        expect(parseRemoteLabel("theirs")).toEqual({
+            version: null,
+            edits: [],
+        });
     });
 });

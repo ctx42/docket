@@ -166,3 +166,58 @@ export function diffWords(before: string, after: string): WordPart[] {
     }
     return out;
 }
+
+/** RemoteEdit is one Confluence version that changed a conflict block. */
+export interface RemoteEdit {
+    /** The version number. */
+    version: number;
+    /** The display name of the version's author. */
+    author: string;
+    /** The day the version was saved, `YYYY-MM-DD`, or "" when unknown. */
+    date: string;
+}
+
+/**
+ * remoteLabel makes the label of a conflict's remote side: the current
+ * version, then each version that changed the block, its author, and its
+ * day, as in `remote (Confluence v44 · v43 Jan Kowalski 2026-12-02)`. Characters
+ * the label uses as separators are dropped from author names.
+ */
+export function remoteLabel(version: number, edits: RemoteEdit[]): string {
+    const parts = edits.map((e) =>
+        [
+            `v${e.version}`,
+            e.author
+                .replace(/[()·\n]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim(),
+            e.date,
+        ]
+            .filter((p) => p !== "")
+            .join(" "),
+    );
+    return `remote (${[`Confluence v${version}`, ...parts].join(" · ")})`;
+}
+
+/**
+ * parseRemoteLabel reads back a label {@link remoteLabel} wrote: the current
+ * version (null for a label it did not write) and the edits it names.
+ */
+export function parseRemoteLabel(label: string): {
+    version: number | null;
+    edits: RemoteEdit[];
+} {
+    const m = /\(Confluence v(\d+)((?: · [^·)]+)*)\)/.exec(label);
+    if (m === null) return { version: null, edits: [] };
+    const edits: RemoteEdit[] = [];
+    for (const part of (m[2] ?? "").split(" · ").slice(1)) {
+        const e = /^v(\d+) (.+?)(?: (\d{4}-\d{2}-\d{2}))?$/.exec(part);
+        if (e === null) continue;
+        edits.push({
+            version: Number(e[1]),
+            author: e[2] ?? "",
+            date: e[3] ?? "",
+        });
+    }
+    return { version: Number(m[1]), edits };
+}

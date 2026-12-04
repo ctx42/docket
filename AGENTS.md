@@ -172,6 +172,11 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   pushed"), Confluence vN (orange 3 px bar). Each row shows inline Markdown
   styled, its words marked against Before: added text tinted 22 % with a
   2 px underline in the side's colour, removed text struck and faint.
+- Conflict card, Confluence row: under its name, faint, who changed the
+  block since the last pull: one edit as "Jan Kowalski · v44 · 2026-12-03",
+  several as the names and the span ("Anna Nowak, Jan Kowalski · v42–v44"),
+  each edit on its own line in the tooltip; then a faint underlined
+  "Compare" link to Confluence's compare of the base and remote versions.
 - Conflict card footer: Keep yours, Take Confluence, then "Use both" (CTA)
   only when the two sides merge cleanly, else a ghost "Edit by hand" that
   shows the raw markers with the cursor in the block.

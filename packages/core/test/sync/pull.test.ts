@@ -1568,6 +1568,75 @@ describe("Puller.pullPages", () => {
         expect(note).toContain(">>>>>>> remote (Confluence v4)");
     });
 
+    it("names who changed a conflicting block on Confluence", async () => {
+        const config = testConfig({ "p.md": "/wiki/spaces/X/pages/123/Title" });
+        const seed = new StubHttpClient().on("GET", pageURL("123"), {
+            body: pageBody("123", 3, paras("alpha", "beta", "gamma")),
+        });
+        const { fs } = pullerFor(config, seed);
+        await pullerFor(config, seed, fs).puller.pullPages();
+        const pulled = await fs.readText("/vault/p.md");
+        await fs.write("/vault/p.md", pulled.replace("beta", "beta local"));
+        // v4 (Anna) edits gamma only; v5 (Jan) edits beta, as the note did.
+        const host = "https://ex.atlassian.net";
+        const later = new StubHttpClient()
+            .on("GET", pageURL("123"), {
+                body: pageBody(
+                    "123",
+                    5,
+                    paras("alpha", "beta remote", "gamma 4"),
+                ),
+            })
+            .on("GET", `${pageURL("123")}&version=4`, {
+                body: pageBody("123", 4, paras("alpha", "beta", "gamma 4")),
+            })
+            .on("GET", `${host}/wiki/api/v2/pages/123/versions?limit=50`, {
+                body: JSON.stringify({
+                    results: [
+                        {
+                            number: 5,
+                            authorId: "j",
+                            createdAt: "2026-12-02T10:00:00Z",
+                        },
+                        {
+                            number: 4,
+                            authorId: "a",
+                            createdAt: "2026-12-01T09:00:00Z",
+                        },
+                        {
+                            number: 3,
+                            authorId: "a",
+                            createdAt: "2026-11-30T09:00:00Z",
+                        },
+                    ],
+                    _links: {},
+                }),
+            })
+            .on("GET", `${host}/wiki/rest/api/user?accountId=j`, {
+                body: JSON.stringify({ displayName: "Jan Kowalski" }),
+            })
+            .on("GET", `${host}/wiki/rest/api/user?accountId=a`, {
+                body: JSON.stringify({ displayName: "Anna Nowak" }),
+            });
+        const { puller } = pullerFor(
+            config,
+            later,
+            fs,
+            buildLinkIndex(config.syncRoot, config.pages, []),
+            new Map([["123", 5]]),
+        );
+
+        const out = await puller.pullPages();
+
+        expect(out.stats.conflict).toBe(1);
+        const note = await fs.readText("/vault/p.md");
+        expect(note).toContain(
+            ">>>>>>> remote (Confluence v5 · v5 Jan Kowalski 2026-12-02)",
+        );
+        expect(note).not.toContain("Anna");
+        expect(note).toContain("gamma 4");
+    });
+
     it("leaves a note with conflict markers untouched on re-pull", async () => {
         const config = testConfig({ "p.md": "/wiki/spaces/X/pages/123/Title" });
         const stub = new StubHttpClient().on("GET", pageURL("123"), {

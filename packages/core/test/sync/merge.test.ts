@@ -272,3 +272,19 @@ describe("hasConflictMarkers", () => {
         expect(hasConflictMarkers("a\nb\nc")).toBe(false);
     });
 });
+
+describe("mergeThreeWay remote label", () => {
+    it("labels each clash with the label made for it", () => {
+        const base = "one apple\n\nkeep\n\ntwo pears";
+        const local = "one plum\n\nkeep\n\ntwo figs";
+        const remote = "one kiwi\n\nkeep\n\ntwo limes";
+
+        const r = mergeThreeWay(base, local, remote, {
+            ...labels,
+            remote: (c) => `remote (${c.base.join()}→${c.remote.join()})`,
+        });
+
+        expect(r.text).toContain(">>>>>>> remote (one apple→one kiwi)");
+        expect(r.text).toContain(">>>>>>> remote (two pears→two limes)");
+    });
+});

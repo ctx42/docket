@@ -23,7 +23,7 @@ import {
     editByHand,
     toggleBefore,
 } from "./conflict-state.ts";
-import { type Run, rowRuns } from "./conflict-text.ts";
+import { compareURL, type Run, remoteNote, rowRuns } from "./conflict-text.ts";
 
 /**
  * ConflictCard draws one conflict block. It finds its block again by number
@@ -59,6 +59,7 @@ class ConflictCard extends WidgetType {
     toDOM(view: EditorView): HTMLElement {
         const c = this.card;
         const root = createDiv({ cls: "docket-conflict" });
+        const text = view.state.doc.toString();
         const head = cardHead(root, c, this.total);
         if (c.base !== null) {
             const tog = head.createDiv({ cls: "docket-conflict-toggle" });
@@ -73,12 +74,11 @@ class ConflictCard extends WidgetType {
         }
         this.arrow(head, view, "chevron-up", c.n - 1, "Previous conflict");
         this.arrow(head, view, "chevron-down", c.n + 1, "Next conflict");
-        cardRows(root, c, this.before);
+        cardRows(root, c, this.before, text);
 
         const foot = root.createDiv({ cls: "docket-conflict-foot" });
         this.button(foot, view, "Keep yours", "check", "local", false);
         this.button(foot, view, "Take Confluence", null, "remote", false);
-        const text = view.state.doc.toString();
         if (resolveConflict(text, c, "both") !== null) {
             this.button(foot, view, "Use both", "git-merge", "both", true);
             foot.createSpan({
@@ -165,10 +165,11 @@ export function readingCard(
     parent: HTMLElement,
     card: Card,
     total: number,
+    text: string,
 ): void {
     const root = parent.createDiv({ cls: "docket-conflict is-reading" });
     cardHead(root, card, total);
-    cardRows(root, card, true);
+    cardRows(root, card, true, text);
     const foot = root.createDiv({ cls: "docket-conflict-foot" });
     setIcon(foot.createSpan({ cls: "docket-conflict-hint" }), "pencil");
     foot.createSpan({
@@ -194,8 +195,17 @@ function cardHead(root: HTMLElement, c: Card, total: number): HTMLElement {
     return head;
 }
 
-/** cardRows adds the Before (when asked and known), Yours, and Confluence rows. */
-function cardRows(root: HTMLElement, c: Card, before: boolean): void {
+/**
+ * cardRows adds the Before (when asked and known), Yours, and Confluence rows;
+ * the Confluence row names who changed the block and links Confluence's
+ * compare of the versions. `text` is the whole note.
+ */
+function cardRows(
+    root: HTMLElement,
+    c: Card,
+    before: boolean,
+    text: string,
+): void {
     if (c.base !== null && before) {
         row(
             root,
@@ -206,13 +216,28 @@ function cardRows(root: HTMLElement, c: Card, before: boolean): void {
         );
     }
     row(root, "is-yours", "Yours", "not pushed", rowRuns(c.base, c.local));
-    row(
+    const remote = remoteNote(c.remoteLabel);
+    const side = row(
         root,
         "is-remote",
-        remoteName(c.remoteLabel),
-        "",
+        remote.who,
+        remote.note,
         rowRuns(c.base, c.remote),
     );
+    if (remote.title !== "") side.setAttr("title", remote.title);
+    const url = compareURL(text, c.baseLabel, c.remoteLabel);
+    if (url !== null) {
+        side.createEl("a", {
+            cls: "docket-conflict-compare",
+            text: "Compare",
+            href: url,
+            attr: {
+                target: "_blank",
+                rel: "noopener",
+                title: "Compare the two versions in Confluence",
+            },
+        });
+    }
 }
 
 /** find returns the card numbered `n` in the view's current text. */
@@ -225,14 +250,17 @@ function parseAt(view: EditorView, n: number): number | undefined {
     return view.state.field(conflictState).starts[n - 1];
 }
 
-/** row adds one version row: who and when on the left, the marked text on the right. */
+/**
+ * row adds one version row: who and when on the left, the marked text on the
+ * right. It returns the left column.
+ */
 function row(
     root: HTMLElement,
     cls: string,
     who: string,
     note: string,
     text: Run[],
-): void {
+): HTMLElement {
     const el = root.createDiv({ cls: `docket-conflict-row ${cls}` });
     const side = el.createDiv({ cls: "docket-conflict-who" });
     side.createEl("b", { text: who });
@@ -250,6 +278,7 @@ function row(
     if (text.every((r) => r.kind === "del")) {
         body.createSpan({ cls: "docket-conflict-empty", text: "(removed)" });
     }
+    return side;
 }
 
 /** TAGS is the element each inline style of a row is drawn with. */
@@ -262,11 +291,6 @@ const TAGS: Record<string, "strong" | "em" | "code" | "span"> = {
 /** blockId returns a requirement id such as `ACT-31` that opens `text`, if any. */
 function blockId(text: string): string | null {
     return /^\**([A-Z][A-Z0-9]*-\d+)\b/.exec(text)?.[1] ?? null;
-}
-
-/** remoteName names the remote side from its label ("remote (Confluence v44)"). */
-function remoteName(label: string): string {
-    return /\((Confluence v\d+)\)/.exec(label)?.[1] ?? "Confluence";
 }
 
 /** baseNote names the base version from its marker label ("base (v43)"). */
