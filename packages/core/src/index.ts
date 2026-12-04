@@ -51,6 +51,15 @@ export * from "./sync/actions.ts";
 export * from "./sync/assets.ts";
 export * from "./sync/clean.ts";
 export { type CommentRef, threadAt, threadOf } from "./sync/comments.ts";
+export {
+    type Conflict,
+    diffWords,
+    type Pick,
+    parseConflicts,
+    type Replacement,
+    resolveConflict,
+    type WordPart,
+} from "./sync/conflicts.ts";
 export * from "./sync/create.ts";
 export * from "./sync/discover.ts";
 export * from "./sync/drafts.ts";
