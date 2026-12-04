@@ -3,20 +3,28 @@
 
 // The panel's Git tab: a Vault | Confluence | <knowledge base> switch between
 // the vault's repositories (repos.ts), each with its own state message, change
-// list, unticked files, message draft, and commit form over a flat change list
-// with per-file checkboxes. The knowledge-base button names the base picked
+// list, unticked files, message draft, and commit form over the changes as a
+// folder tree (change-tree.ts), with a checkbox per file and per folder. The knowledge-base button names the base picked
 // last; its menu picks another (repo-choice.ts). The Vault side adds Pull and
 // Push with the ahead and behind counts and the obsidian-git guard banner; a
 // knowledge base shows its branch and the buttons its settings card has
 // (kb-card.ts, kb-actions.ts), less the commit. Nothing commits on its own,
 // and the tab never runs git itself — the controllers do. DOM shell; the
-// logic is core's `git/` modules, repos.ts, repo-choice.ts, history.ts, and
-// guard.ts.
+// logic is core's `git/` modules, repos.ts, repo-choice.ts, history.ts,
+// change-tree.ts, and guard.ts.
 
-import { type GitChange, KIND_TEXT, posixBase, posixDir } from "@docket/core";
+import { type GitChange, KIND_TEXT } from "@docket/core";
 import { Notice, setIcon, TFile, TFolder } from "obsidian";
 import type docketPlugin from "../main.ts";
 import { runKbAction } from "../settings/kb-actions.ts";
+import { foldButtons } from "../ui/fold-buttons.ts";
+import { RunFolds, SMALL_RUN } from "../ui/run-tree.ts";
+import {
+    type ChangeFolder,
+    changePaths,
+    changeTree,
+    tickState,
+} from "./change-tree.ts";
 import type { GitController } from "./controller.ts";
 import {
     autoCommits,
@@ -45,6 +53,8 @@ const FIXED = [
 interface Pane {
     /** Paths the user unchecked; they stay listed and out of commits. */
     unchecked: Set<string>;
+    /** The change-tree folders the user opened or closed. */
+    folds: RunFolds;
     /** The message as the user left it; null follows the latest history entry. */
     draft: string | null;
     /** The message box's selection while focused, restored after a re-render. */
@@ -86,6 +96,7 @@ export class GitTab {
         if (pane === undefined) {
             pane = {
                 unchecked: new Set(),
+                folds: new RunFolds(),
                 draft: null,
                 focus: null,
                 suggested: "",
@@ -370,7 +381,7 @@ export class GitTab {
         };
     }
 
-    /** renderChanges draws the commit form and the flat change list. */
+    /** renderChanges draws the commit form and the change tree. */
     private renderChanges(root: HTMLElement): void {
         const git = this.git;
         const unchecked = this.pane.unchecked;
@@ -539,8 +550,9 @@ export class GitTab {
     }
 
     /**
-     * renderList draws the select-all header and one row per change; `checked`
-     * counts the rows whose box is ticked.
+     * renderList draws the select-all header and the changes as a folder
+     * tree; `checked` counts the changes whose box is ticked. Folders start
+     * closed unless the list is small (SMALL_RUN), as in the Last run tree.
      */
     private renderList(
         parent: HTMLElement,
@@ -568,11 +580,90 @@ export class GitTab {
             cls: "docket-git-count",
             text: `${checked} of ${changes.length} selected`,
         });
-        for (const c of changes) this.renderFile(list, c);
+        const tree = changeTree(changes, (p) => this.inRepo(p));
+        const small = changes.length <= SMALL_RUN;
+        if (tree.folders.length > 0) {
+            foldButtons(head, "Expand all", "Collapse all", (open) => {
+                this.pane.folds.setAll(tree, open);
+                this.rerender();
+            });
+        }
+        this.renderContents(list, tree, small);
     }
 
-    /** renderFile draws one changed file with its checkbox and badges. */
-    private renderFile(parent: HTMLElement, c: GitChange): void {
+    /** renderContents draws a folder's sub-folders, then its files. */
+    private renderContents(
+        parent: HTMLElement,
+        f: ChangeFolder,
+        small: boolean,
+    ): void {
+        for (const sub of f.folders) this.renderFolder(parent, sub, small);
+        for (const x of f.files) this.renderFile(parent, x.change, x.name);
+    }
+
+    /**
+     * renderFolder draws one folder as a collapsible tree item: its checkbox
+     * ticks or unticks every change under it, its count, and on hover the
+     * pair that opens or closes everything under it.
+     */
+    private renderFolder(
+        parent: HTMLElement,
+        f: ChangeFolder,
+        small: boolean,
+    ): void {
+        const pane = this.pane;
+        const open = pane.folds.isOpen(f, small);
+        const item = parent.createDiv({
+            cls: "tree-item docket-run-folder docket-git-folder",
+        });
+        const self = item.createDiv({
+            cls: "tree-item-self is-clickable mod-collapsible",
+            attr: { "aria-label": f.path, "data-tooltip-position": "left" },
+        });
+        const toggle = self.createDiv({ cls: "tree-item-icon collapse-icon" });
+        if (!open) toggle.addClass("is-collapsed");
+        setIcon(toggle, "right-triangle");
+        const state = tickState(f, pane.unchecked);
+        const box = self.createEl("input", {
+            type: "checkbox",
+            attr: { "aria-label": `Select all in ${f.name}` },
+        });
+        box.checked = state === "all";
+        box.indeterminate = state === "some";
+        box.onclick = (e) => e.stopPropagation();
+        box.onchange = () => {
+            for (const p of changePaths(f)) {
+                if (state === "all") pane.unchecked.add(p);
+                else pane.unchecked.delete(p);
+            }
+            this.rerender();
+        };
+        self.createDiv({ cls: "tree-item-inner", text: f.name });
+        const end = self.createDiv({ cls: "docket-row-end" });
+        foldButtons(
+            end,
+            `Expand all under ${f.name}`,
+            `Collapse all under ${f.name}`,
+            (o) => {
+                pane.folds.setAll(f, o);
+                this.rerender();
+            },
+        );
+        end.createDiv({ cls: "tree-item-flair", text: String(f.total) });
+        self.onclick = () => {
+            pane.folds.toggle(f, small);
+            this.rerender();
+        };
+        if (!open) return;
+        this.renderContents(
+            item.createDiv({ cls: "tree-item-children" }),
+            f,
+            small,
+        );
+    }
+
+    /** renderFile draws one changed file, named `name`, with its checkbox and badges. */
+    private renderFile(parent: HTMLElement, c: GitChange, name: string): void {
         const row = parent.createDiv({
             cls: `tree-item-self docket-git-file is-${c.kind}`,
         });
@@ -589,15 +680,7 @@ export class GitTab {
             text: c.kind,
             attr: { "aria-label": KIND_TEXT[c.kind] },
         });
-        const name = row.createSpan({
-            cls: "docket-git-name",
-            text: posixBase(c.path),
-        });
-        // The folder within the repository: the sync folder's name is implied.
-        const dir = posixDir(this.inRepo(c.path));
-        if (dir !== ".") {
-            row.createSpan({ cls: "docket-muted docket-git-dir", text: dir });
-        }
+        const label = row.createSpan({ cls: "docket-git-name", text: name });
         row.setAttribute(
             "aria-label",
             c.from === "" ? c.path : `${c.from} → ${c.path}`,
@@ -614,8 +697,8 @@ export class GitTab {
         }
         const file = this.plugin.app.vault.getAbstractFileByPath(c.path);
         if (file instanceof TFile) {
-            name.addClass("is-clickable");
-            name.onclick = () =>
+            label.addClass("is-clickable");
+            label.onclick = () =>
                 void this.plugin.app.workspace.getLeaf(false).openFile(file);
         }
     }

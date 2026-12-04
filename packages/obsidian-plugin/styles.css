@@ -943,20 +943,22 @@
     overflow-wrap: anywhere;
     user-select: text;
 }
-/* Last run tree: notes under their folders, like the file explorer. A
-   folder's expand-all/collapse-all pair (and the header's, for the whole
-   tree) shows only while its row is hovered. */
+/* Last run tree and the Git tab's change tree: entries under their folders,
+   like the file explorer. A folder's expand-all/collapse-all pair (and the
+   header's, for the whole tree) shows only while its row is hovered. */
 .docket-run-acts {
     display: flex;
     align-items: center;
     gap: var(--size-2-1);
     visibility: hidden;
 }
-.docket-section-head .docket-run-acts {
+.docket-section-head .docket-run-acts,
+.docket-git-list-head .docket-run-acts {
     align-self: center;
     margin-left: auto;
 }
 .docket-section-head:hover .docket-run-acts,
+.docket-git-list-head:hover .docket-run-acts,
 .docket-run-folder > .tree-item-self:hover .docket-run-acts,
 .docket-run-folder > .tree-item-self:focus-within .docket-run-acts {
     visibility: visible;
@@ -1287,8 +1289,12 @@ div.docket-review-row .docket-review-main {
     gap: var(--size-4-2);
 }
 .docket-git-list-head input,
-.docket-git-file input {
+.docket-git-file input,
+.docket-git-folder input {
     margin: 0;
+}
+.docket-git-folder > .tree-item-self {
+    gap: var(--size-4-2);
 }
 .docket-git-count {
     color: var(--text-muted);
