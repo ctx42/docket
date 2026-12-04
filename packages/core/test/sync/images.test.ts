@@ -83,6 +83,7 @@ describe("uploadNewImages: tracked-image matching", () => {
             body,
             assets,
             () => "L2",
+            "/vault/_docket-media",
         );
 
         expect(res.images).toEqual([]);
@@ -111,6 +112,7 @@ describe("uploadNewImages: tracked-image matching", () => {
             body,
             assets,
             () => "L2",
+            "/vault/_docket-media",
         );
 
         expect(res.images).toHaveLength(1);
@@ -151,13 +153,14 @@ describe("canonicalAssetName", () => {
 
 describe("newImageEdits", () => {
     const dest = "/vault/notes/page.md";
+    const media = "/vault/_docket-media";
 
     it("refuses the first untracked inline image on disk", async () => {
         const fs = new MemFS();
         await fs.write("/vault/notes/pic.png", "IMG");
         const body = "see ![[pic.png|alias]] and ![[pic.png]] again\n";
 
-        const have = await newImageEdits(fs, body, {}, dest);
+        const have = await newImageEdits(fs, body, {}, dest, media);
 
         expect(have).toEqual({
             refusal:
@@ -171,7 +174,7 @@ describe("newImageEdits", () => {
         const fs = new MemFS();
         const body = "a ![[https://x/p.png]] b ![[gone.png]] c\n";
 
-        const have = await newImageEdits(fs, body, {}, dest);
+        const have = await newImageEdits(fs, body, {}, dest, media);
 
         expect(have).toEqual({ refusal: "", pending: 0 });
     });
@@ -184,13 +187,82 @@ describe("newImageEdits", () => {
             "![[a.png]]",
             "![[a.png]]",
             "![[/abs/b.png]]",
-            "![[gone.png]]",
             "![[https://x/c.png]]",
         ].join("\n\n");
 
-        const have = await newImageEdits(fs, body, {}, dest);
+        const have = await newImageEdits(fs, body, {}, dest, media);
 
         expect(have).toEqual({ refusal: "", pending: 2 });
+    });
+
+    it("finds an own-line image in the media folder", async () => {
+        const fs = new MemFS();
+        await fs.write("/vault/_docket-media/m.png", "M");
+
+        const have = await newImageEdits(fs, "![[m.png]]\n", {}, dest, media);
+
+        expect(have).toEqual({ refusal: "", pending: 1 });
+    });
+
+    it("prefers an image next to the note over the media folder", async () => {
+        const fs = new MemFS();
+        await fs.write("/vault/notes/m.png", "NEXT");
+        await fs.write("/vault/_docket-media/m.png", "MEDIA");
+        const stub = new StubHttpClient().on(
+            "POST",
+            "https://ex.atlassian.net/wiki/rest/api/content/123/child/attachment",
+            {
+                body: JSON.stringify({
+                    results: [{ id: "C1", extensions: { fileId: "F1" } }],
+                }),
+            },
+        );
+
+        const have = await uploadNewImages(
+            client(stub),
+            fs,
+            "123",
+            dest,
+            "![[m.png]]\n",
+            {},
+            () => "L1",
+            media,
+        );
+
+        expect(have.uploaded.map((u) => u.src)).toEqual(["/vault/notes/m.png"]);
+    });
+
+    it("refuses an own-line image found nowhere", async () => {
+        const fs = new MemFS();
+
+        const have = await newImageEdits(
+            fs,
+            "![[gone.png]]\n",
+            {},
+            dest,
+            media,
+        );
+
+        expect(have).toEqual({
+            refusal:
+                'push: image "gone.png" not found next to the note or in ' +
+                "_docket-media",
+            pending: 0,
+        });
+    });
+
+    it("leaves an own-line embed of a note alone", async () => {
+        const fs = new MemFS();
+
+        const have = await newImageEdits(
+            fs,
+            "![[Other note]]\n",
+            {},
+            dest,
+            media,
+        );
+
+        expect(have).toEqual({ refusal: "", pending: 0 });
     });
 
     it("uploadNewImages throws the inline refusal before uploading", async () => {
@@ -206,6 +278,7 @@ describe("newImageEdits", () => {
             "inline ![[pic.png]] image\n",
             {},
             () => "L1",
+            media,
         );
 
         await expect(have).rejects.toThrow('inline image "pic.png"');

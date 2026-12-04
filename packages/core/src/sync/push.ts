@@ -81,6 +81,7 @@ import {
     deleteAttachments,
     type MintLocalId,
     newImageEdits,
+    standInImages,
     type UploadedImage,
     uploadNewImages,
 } from "./images.ts";
@@ -471,6 +472,9 @@ export async function planCreates(
     return { decided, refused: refusals, inputs };
 }
 
+/** EMPTY_DOC is the body of a page created empty, to be filled in a second step. */
+const EMPTY_DOC = '{"type":"doc","version":1,"content":[]}';
+
 /** Pusher back-ports edited notes to Confluence. It holds the ports for one run. */
 export class Pusher {
     constructor(private readonly d: PusherDeps) {}
@@ -580,9 +584,12 @@ export class Pusher {
      * inherits who may view it from its parent. The space and parent come from
      * the resolved `input`, not the note's (possibly empty) frontmatter, and the
      * parent is the deepest new folder when this page created its own ancestors.
-     * On a create failure past the folders it rolls them back. Once the page is
-     * live it stamps the new id onto the note before the local refresh, so a
-     * later refresh failure still leaves the page tracked rather than re-created.
+     * On a create failure past the folders it rolls them back. A note with new
+     * images is created in two steps: an empty page, then its images uploaded
+     * and its content pushed as v2; a failure in the second step deletes the
+     * page, then rolls the folders back. Once the page is live it stamps the new
+     * id onto the note before the local refresh, so a later refresh failure
+     * still leaves the page tracked rather than re-created.
      * `folderIds` is the run-scoped folder-dedupe map (see {@link pushDests}).
      */
     async pushCreate(
@@ -646,26 +653,53 @@ export class Pusher {
         );
         const assets = metaAssets(meta);
 
+        const base: ADF = {
+            name,
+            id: "",
+            title: meta.title,
+            version: 0,
+            spaceId: meta.spaceId,
+            spaceKey: "",
+            parentId: parent,
+            domain: "",
+            doc: { type: "doc" },
+        };
+        // A page with new images is made in two steps, as an image is uploaded
+        // as an attachment of an existing page: first the page is created empty,
+        // then the images are uploaded and the full content is pushed as v2.
+        let pending: number;
         let docJSON: string;
         try {
-            const base: ADF = {
-                name,
-                id: "",
-                title: meta.title,
-                version: 0,
-                spaceId: meta.spaceId,
-                spaceKey: "",
-                parentId: parent,
-                domain: "",
-                doc: { type: "doc" },
-            };
+            const images = await newImageEdits(
+                this.d.fs,
+                body,
+                assets,
+                dest,
+                this.d.assetsDir,
+            );
+            if (images.refusal !== "") {
+                throw new Error(images.refusal);
+            }
+            pending = images.pending;
+            // With images, build once with stand-ins first, so a note the lens
+            // refuses fails here, before any page exists.
+            const stand =
+                pending > 0
+                    ? await standInImages(
+                          this.d.fs,
+                          body,
+                          assets,
+                          dest,
+                          this.d.assetsDir,
+                      )
+                    : null;
             const next = this.d.flavor.reconstruct(base, body, {
                 mentions: meta.mentions,
-                assets,
-                images: null,
+                assets: stand?.assets ?? assets,
+                images: stand?.images ?? null,
                 links,
             });
-            docJSON = JSON.stringify(next.doc);
+            docJSON = pending > 0 ? EMPTY_DOC : JSON.stringify(next.doc);
         } catch (err) {
             return fail(err);
         }
@@ -685,6 +719,48 @@ export class Pusher {
             return fail(err);
         }
 
+        let uploaded: UploadedImage[] = [];
+        if (pending > 0) {
+            try {
+                const up = await uploadNewImages(
+                    this.d.client,
+                    this.d.fs,
+                    id,
+                    dest,
+                    body,
+                    assets,
+                    this.d.mintLocalId,
+                    this.d.assetsDir,
+                );
+                uploaded = up.uploaded;
+                const next = this.d.flavor.reconstruct(base, body, {
+                    mentions: meta.mentions,
+                    assets,
+                    images: up.images,
+                    links,
+                });
+                docJSON = JSON.stringify(next.doc);
+                await this.d.client.updatePage(
+                    id,
+                    meta.title,
+                    version + 1,
+                    docJSON,
+                );
+                version++;
+            } catch (err) {
+                // Deleting the page takes its attachments with it.
+                try {
+                    await this.d.client.deletePage(id);
+                } catch (delErr) {
+                    throw new Error(
+                        `${message(err)}; the new empty page ${id} could not be ` +
+                            `deleted: ${message(delErr)}`,
+                    );
+                }
+                return fail(err);
+            }
+        }
+
         // Stamp the new identity onto the note before the full refresh so a later
         // push updates this page even when the refresh fails mid-way. The folders
         // are live and the page depends on them, so a failure past here does not
@@ -699,6 +775,13 @@ export class Pusher {
             );
         }
         const indexWarning = await this.indexCreated(dest, meta);
+        await canonicalizeImages(
+            this.d.fs,
+            uploaded,
+            dest,
+            this.d.assetsDir,
+            assets,
+        );
         await refreshAfterPush(
             this.d.fs,
             this.d.cacheDir,
@@ -817,6 +900,7 @@ export class Pusher {
                 body,
                 assets,
                 this.d.mintLocalId,
+                this.d.assetsDir,
             );
             uploaded = up.uploaded;
 
@@ -1137,6 +1221,8 @@ export interface PreflightDeps {
     config: Config;
     /** Device-local ADF cache dir, holding each note's base `.vN.json` and render. */
     cacheDir: string;
+    /** The shared media folder, searched for an image not found next to a note. */
+    assetsDir: string;
     /** The Markdown flavor that rendered the notes, used to reconstruct them. */
     flavor: Flavor;
     /** The link index, or null to disable link rewriting, exactly as push uses it. */
@@ -1191,7 +1277,16 @@ export async function pushPreflight(
         if (meta === null) {
             out[idx] = entry(dest, name, "", 0, 0, "skip", "unreadable note");
         } else if (meta.pageId === "") {
-            out[idx] = entry(dest, name, "", meta.pageVersion, 0, "new", "");
+            const refusal = await newNoteRefusal(deps, dest, meta);
+            out[idx] = entry(
+                dest,
+                name,
+                "",
+                meta.pageVersion,
+                0,
+                refusal === "" ? "new" : "refused",
+                refusal,
+            );
         } else {
             pending.push({ idx, dest, name, meta });
         }
@@ -1262,6 +1357,34 @@ export async function pushPreflight(
     return out as PreflightEntry[];
 }
 
+/**
+ * newNoteRefusal returns why creating the page of the new note at `dest` would
+ * be refused by its images (see {@link newImageEdits}), or `""`. An unreadable
+ * note is left to the create, which reports it.
+ */
+async function newNoteRefusal(
+    deps: PreflightDeps,
+    dest: string,
+    meta: PushMeta,
+): Promise<string> {
+    let body: string;
+    try {
+        body = stripCommentDecorations(
+            splitFrontmatter(await deps.fs.readText(dest)).body,
+        );
+    } catch {
+        return "";
+    }
+    const images = await newImageEdits(
+        deps.fs,
+        body,
+        metaAssets(meta),
+        dest,
+        deps.assetsDir,
+    );
+    return images.refusal;
+}
+
 /** LocalChange is what a push of a note would do, judged from local state. */
 interface LocalChange {
     /** A push would update the page or resolve a comment. */
@@ -1325,12 +1448,18 @@ async function localChange(
             ? pendingReplies(rawBody, bodyLine)
             : [];
         const assets = metaAssets(meta);
-        const images = await newImageEdits(fs, body, assets, dest);
+        const images = await newImageEdits(
+            fs,
+            body,
+            assets,
+            dest,
+            deps.assetsDir,
+        );
         if (images.refusal !== "") {
             return { ...none, refusal: refusalReason(images.refusal, name) };
         }
         if (
-            images.pending > 0 ||
+
             resolves.length > 0 ||
             replies.some((r) => r.mark === "")
         ) {

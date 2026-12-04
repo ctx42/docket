@@ -491,3 +491,110 @@ describe("Pusher.pushCreate — page create and refresh", () => {
         expect(refreshed).toContain("docket_mode: pull");
     });
 });
+
+describe("Pusher.pushCreate — a page with images", () => {
+    const ATT = '{"results":[{"id":"C1","extensions":{"fileId":"F1"}}]}';
+    const picMD =
+        '---\ntitle: "Pic Page"\n---\n\n# Heading\n\n![[pic.png]]\n\nAfter.\n';
+
+    it("creates the page empty, then uploads the image and fills it", async () => {
+        const fs = new MemFS();
+        const dest = "/vault/team/pic.md";
+        await fs.write(dest, picMD);
+        await fs.write("/vault/_docket-media/pic.png", "IMG");
+        const q = new QueueHttpClient()
+            .rsp(200, '{"id":"555","version":{"number":1}}') // page POST
+            .rsp(200, ATT) // attachment upload
+            .rsp(200, '{"id":"555","version":{"number":2}}'); // page PUT
+
+        const { version } = await pusherFor(q, fs).pushCreate(
+            dest,
+            input({ dest, title: "Pic Page" }),
+            new Map(),
+        );
+
+        expect(version).toBe(2);
+        expect(q.count).toBe(3);
+        expect(q.requests[0]?.url).toBe(`${H}/wiki/api/v2/pages`);
+        expect(q.bodyOf(0)).not.toContain("Heading");
+        expect(q.requests[1]?.url).toBe(
+            `${H}/wiki/rest/api/content/555/child/attachment`,
+        );
+        expect(q.requests[2]?.method).toBe("PUT");
+        expect(q.requests[2]?.url).toBe(`${H}/wiki/api/v2/pages/555`);
+        expect(q.bodyOf(2)).toContain('"number":2');
+        expect(q.bodyOf(2)).toContain("Heading");
+        expect(q.bodyOf(2)).toContain("mediaSingle");
+        expect(q.bodyOf(2)).toContain("contentId-555");
+        const note = await fs.readText(dest);
+        expect(note).toContain('docket_page_id: "555"');
+        expect(note).toContain("docket_page_version: 2");
+        expect(note).toContain("![[F1-L0.png]]");
+        expect(await fs.readText("/vault/_docket-media/F1-L0.png")).toBe("IMG");
+        expect(await fs.exists("/vault/_docket-media/pic.png")).toBe(false);
+    });
+
+    it("creates a page with two images", async () => {
+        const fs = new MemFS();
+        const dest = "/vault/team/two.md";
+        await fs.write(
+            dest,
+            '---\ntitle: "Two"\n---\n\n![[a.png]]\n\nMiddle.\n\n![[b.png]]\n',
+        );
+        await fs.write("/vault/_docket-media/a.png", "A");
+        await fs.write("/vault/_docket-media/b.png", "B");
+        let n = 0;
+        const q = new QueueHttpClient()
+            .rsp(200, '{"id":"555","version":{"number":1}}') // page POST
+            .rsp(200, '{"results":[{"id":"C1","extensions":{"fileId":"F1"}}]}')
+            .rsp(200, '{"results":[{"id":"C2","extensions":{"fileId":"F2"}}]}')
+            .rsp(200, '{"id":"555","version":{"number":2}}'); // page PUT
+
+        const { version } = await pusherFor(q, fs, CACHE, {
+            mintLocalId: () => `L${n++}`,
+        }).pushCreate(dest, input({ dest, title: "Two" }), new Map());
+
+        expect(version).toBe(2);
+        const put = q.bodyOf(3);
+        expect(put.indexOf("F1")).toBeGreaterThan(-1);
+        expect(put.indexOf("F1")).toBeLessThan(put.indexOf("F2"));
+        const note = await fs.readText(dest);
+        expect(note).toContain("![[F1-L0.png]]\n\nMiddle.\n\n![[F2-L1.png]]");
+    });
+
+    it("deletes the new page and its folder when filling it fails", async () => {
+        const fs = new MemFS();
+        const dest = "/vault/team/alpha/pic.md";
+        await fs.write(dest, picMD);
+        await fs.write("/vault/_docket-media/pic.png", "IMG");
+        const folderIds = new Map<string, string>();
+        const q = new QueueHttpClient()
+            .rsp(200, '{"id":"F1"}') // Alpha POST
+            .rsp(200, '{"id":"555","version":{"number":1}}') // page POST
+            .rsp(200, ATT) // attachment upload
+            .rsp(500) // page PUT fails
+            .rsp(204) // DELETE page
+            .rsp(204); // rollback DELETE F1
+
+        await expect(
+            pusherFor(q, fs).pushCreate(
+                dest,
+                input({
+                    dest,
+                    title: "Pic Page",
+                    folders: [{ dir: "/vault/team/alpha", title: "Alpha" }],
+                }),
+                folderIds,
+            ),
+        ).rejects.toThrow("HTTP 500");
+
+        expect(q.count).toBe(6);
+        expect(q.requests[4]?.method).toBe("DELETE");
+        expect(q.requests[4]?.url).toBe(`${H}/wiki/api/v2/pages/555`);
+        expect(q.requests[5]?.method).toBe("DELETE");
+        expect(q.requests[5]?.url).toBe(`${H}/wiki/api/v2/folders/F1`);
+        expect(folderIds.size).toBe(0);
+        expect(await fs.readText(dest)).toBe(picMD);
+        expect(await fs.readText("/vault/_docket-media/pic.png")).toBe("IMG");
+    });
+});

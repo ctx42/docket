@@ -157,6 +157,7 @@ function depsOf(http: QueueHttpClient, fs: MemFS): PreflightDeps {
         yaml,
         config: cfg(),
         cacheDir,
+        assetsDir: "/vault/_docket-media",
         flavor: obsidianFlavor,
         links: null,
     };
@@ -202,6 +203,27 @@ describe("pushPreflight", () => {
         ]);
         expect(have[2]?.remoteVersion).toBe(7);
         expect(have[3]?.remoteVersion).toBe(8);
+    });
+
+    it("refuses a new note whose image is found nowhere", async () => {
+        const fs = new MemFS();
+        await fs.write(
+            "/vault/wiki/New.md",
+            "---\ntitle: New\n---\n![[gone.png]]\n",
+        );
+        const http = new QueueHttpClient();
+
+        const have = await pushPreflight(depsOf(http, fs), [
+            "/vault/wiki/New.md",
+        ]);
+
+        expect(have.map((e) => [e.cls, e.reason])).toEqual([
+            [
+                "refused",
+                'push: image "gone.png" not found next to the note or in ' +
+                    "_docket-media",
+            ],
+        ]);
     });
 
     it("treats an edit that leaves the page as it was as unchanged", async () => {

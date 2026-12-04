@@ -8,8 +8,9 @@
 // on failure, cleaned up so a rejected push leaves no orphan attachment. An image
 // embedded inline in a paragraph cannot be uploaded (the lens cannot anchor an
 // inline media node), so the push rejects it. Detection is re-baselined from Go's
-// `![alt](path)` to the Obsidian `![[file]]` embed dialect; a resolved image is a
-// bare-name embed next to the note.
+// `![alt](path)` to the Obsidian `![[file]]` embed dialect; an image is found
+// next to the note first, then in the media folder (`assetsDir`). An own-line
+// image embed found in neither place is refused before anything is uploaded.
 
 import type { NewImage } from "../adf/lens/reconstruct.ts";
 import type { ConfluenceClient } from "../confluence/client.ts";
@@ -50,8 +51,9 @@ interface PendingImage {
  * uploadNewImages uploads every user-added local image embedded on its own line
  * and returns the {@link NewImage} descriptors the lens splices in plus the
  * {@link UploadedImage} records for cleanup/canonicalize. It rejects an inline
- * image before uploading anything, and records each localId in `assets`. With no
- * new image it does no network I/O.
+ * image, or an own-line image found neither next to the note nor in
+ * `assetsDir`, before uploading anything, and records each localId in
+ * `assets`. With no new image it does no network I/O.
  */
 export async function uploadNewImages(
     client: ConfluenceClient,
@@ -61,12 +63,19 @@ export async function uploadNewImages(
     body: string,
     assets: Record<string, string>,
     mint: MintLocalId,
+    assetsDir: string,
 ): Promise<{ images: NewImage[]; uploaded: UploadedImage[] }> {
-    const inline = await detectInlineNewImages(fs, body, assets, dest);
-    if (inline[0] !== undefined) {
-        throw new Error(inlineRefusal(inline[0]));
+    const refusal = await imageRefusal(fs, body, assets, dest, assetsDir);
+    if (refusal !== "") {
+        throw new Error(refusal);
     }
-    const pending = await detectNewImages(fs, body, assets, dest);
+    const { pending } = await detectNewImages(
+        fs,
+        body,
+        assets,
+        dest,
+        assetsDir,
+    );
     if (pending.length === 0) {
         return { images: [], uploaded: [] };
     }
@@ -105,21 +114,101 @@ export async function uploadNewImages(
 /**
  * newImageEdits reports, without network I/O, how a push of `body` would treat
  * user-added local images: `refusal` is the error {@link uploadNewImages} would
- * throw for an inline image (empty when none), and `pending` counts the
- * own-line images it would upload. Preflight uses it to classify a note.
+ * throw (empty when none), and `pending` counts the own-line images it would
+ * upload. Preflight uses it to classify a note.
  */
 export async function newImageEdits(
     fs: FileSystem,
     body: string,
     assets: Record<string, string>,
     dest: string,
+    assetsDir: string,
 ): Promise<{ refusal: string; pending: number }> {
-    const inline = await detectInlineNewImages(fs, body, assets, dest);
-    if (inline[0] !== undefined) {
-        return { refusal: inlineRefusal(inline[0]), pending: 0 };
+    const refusal = await imageRefusal(fs, body, assets, dest, assetsDir);
+    if (refusal !== "") {
+        return { refusal, pending: 0 };
     }
-    const pending = await detectNewImages(fs, body, assets, dest);
+    const { pending } = await detectNewImages(
+        fs,
+        body,
+        assets,
+        dest,
+        assetsDir,
+    );
     return { refusal: "", pending: pending.length };
+}
+
+/**
+ * standInImages returns a stand-in {@link NewImage} for each own-line image a
+ * push of `body` would upload, each with its own ids, plus a copy of `assets`
+ * that records them as {@link uploadNewImages} would, so the lens can be
+ * checked before the upload. `assets` itself is left untouched.
+ */
+export async function standInImages(
+    fs: FileSystem,
+    body: string,
+    assets: Record<string, string>,
+    dest: string,
+    assetsDir: string,
+): Promise<{ images: NewImage[]; assets: Record<string, string> }> {
+    const { pending } = await detectNewImages(
+        fs,
+        body,
+        assets,
+        dest,
+        assetsDir,
+    );
+    const withStandIns = { ...assets };
+    const images = pending.map((p, i) => {
+        const id = `stand-in-${i}`;
+        withStandIns[id] = p.target;
+        return {
+            path: p.target,
+            alt: p.target,
+            fileId: id,
+            localId: id,
+            collection: "",
+        };
+    });
+    return { images, assets: withStandIns };
+}
+
+/**
+ * imageRefusal returns why a push of `body` must not upload its images: the
+ * first inline image, else the first own-line image found nowhere; `""` when
+ * there is no such image.
+ */
+async function imageRefusal(
+    fs: FileSystem,
+    body: string,
+    assets: Record<string, string>,
+    dest: string,
+    assetsDir: string,
+): Promise<string> {
+    const inline = await detectInlineNewImages(
+        fs,
+        body,
+        assets,
+        dest,
+        assetsDir,
+    );
+    if (inline[0] !== undefined) {
+        return inlineRefusal(inline[0]);
+    }
+    const { missing } = await detectNewImages(
+        fs,
+        body,
+        assets,
+        dest,
+        assetsDir,
+    );
+    if (missing[0] !== undefined) {
+        return (
+            `push: image "${missing[0]}" not found next to the note or in ` +
+            posixBase(assetsDir)
+        );
+    }
+    return "";
 }
 
 /** inlineRefusal is the error for an inline image a push cannot upload. */
@@ -128,6 +217,28 @@ function inlineRefusal(target: string): string {
         `push: inline image "${target}" is not supported; put the ` +
         "image on its own line to upload it"
     );
+}
+
+/**
+ * findImage returns the file an embed `target` names: an absolute target as
+ * is, else the file next to the note (in `dir`), else the one in `assetsDir`;
+ * `""` when none exists.
+ */
+async function findImage(
+    fs: FileSystem,
+    target: string,
+    dir: string,
+    assetsDir: string,
+): Promise<string> {
+    const places = isAbsPosix(target)
+        ? [target]
+        : [posixJoin(dir, target), posixJoin(assetsDir, target)];
+    for (const abs of places) {
+        if (await fs.exists(abs)) {
+            return abs;
+        }
+    }
+    return "";
 }
 
 /**
@@ -191,21 +302,24 @@ export function canonicalAssetName(
 
 /**
  * detectNewImages scans the body for lone-block `![[target]]` embeds whose target
- * is a local file not already tracked in `assets`, resolving each relative to the
- * note's directory. A URL, an already-tracked image (by base name — see
- * {@link isTracked}), or a target with no file on disk is skipped, and a target is
- * reported at most once.
+ * is a local file not already tracked in `assets`, found by {@link findImage}.
+ * A URL or an already-tracked image (by base name — see {@link isTracked}) is
+ * skipped. A target with an image extension and no file is reported in
+ * `missing`; any other target with no file (an embedded note) is skipped. Each
+ * target is reported at most once.
  */
 async function detectNewImages(
     fs: FileSystem,
     body: string,
     assets: Record<string, string>,
     dest: string,
-): Promise<PendingImage[]> {
+    assetsDir: string,
+): Promise<{ pending: PendingImage[]; missing: string[] }> {
     const tracked = trackedNames(assets);
     const dir = posixDir(dest);
     const seen = new Set<string>();
     const out: PendingImage[] = [];
+    const missing: string[] = [];
     for (const raw of body.split("\n")) {
         const m = /^!\[\[([^\]]+)\]\]$/.exec(raw.trim());
         if (m === null) {
@@ -215,14 +329,15 @@ async function detectNewImages(
         if (isURL(target) || isTracked(tracked, target) || seen.has(target)) {
             continue;
         }
-        const abs = isAbsPosix(target) ? target : posixJoin(dir, target);
-        if (!(await fs.exists(abs))) {
-            continue;
-        }
         seen.add(target);
-        out.push({ target, abs });
+        const abs = await findImage(fs, target, dir, assetsDir);
+        if (abs !== "") {
+            out.push({ target, abs });
+        } else if (mediaTypeByExt(posixExt(target)) !== "") {
+            missing.push(target);
+        }
     }
-    return out;
+    return { pending: out, missing };
 }
 
 /**
@@ -236,6 +351,7 @@ async function detectInlineNewImages(
     body: string,
     assets: Record<string, string>,
     dest: string,
+    assetsDir: string,
 ): Promise<string[]> {
     const tracked = trackedNames(assets);
     const dir = posixDir(dest);
@@ -254,8 +370,7 @@ async function detectInlineNewImages(
             ) {
                 continue;
             }
-            const abs = isAbsPosix(target) ? target : posixJoin(dir, target);
-            if (!(await fs.exists(abs))) {
+            if ((await findImage(fs, target, dir, assetsDir)) === "") {
                 continue;
             }
             seen.add(target);

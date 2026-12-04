@@ -78,6 +78,7 @@ function depsOf(http: QueueHttpClient, fs: MemFS): PreflightDeps {
             { site: "ex", account: "a@b.c", token: "t", syncRoot: "/vault" },
         ),
         cacheDir,
+        assetsDir: "/vault/_docket-media",
         flavor: obsidianFlavor,
         links: null,
     };

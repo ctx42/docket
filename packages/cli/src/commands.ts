@@ -307,6 +307,7 @@ export async function runStatus(
                 yaml: d.yaml,
                 config: d.config,
                 cacheDir: d.dirs.cacheDir,
+                assetsDir: d.dirs.assetsDir,
                 flavor: resolveFlavor(d.config.flavor),
                 links: (
                     await openLinkIndex(

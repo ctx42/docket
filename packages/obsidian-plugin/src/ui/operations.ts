@@ -240,6 +240,7 @@ async function preflightDeps(rt: PluginRuntime): Promise<PreflightDeps> {
         yaml: rt.yaml,
         config: rt.config,
         cacheDir: rt.dirs.cacheDir,
+        assetsDir: rt.dirs.assetsDir,
         flavor: resolveFlavor(rt.config.flavor),
         links: (
             await openLinkIndex(rt.fs, rt.dirs.linksPath, rt.config.syncRoot)
