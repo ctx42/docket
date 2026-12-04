@@ -19,6 +19,7 @@
 // blocks, as their render dropped attrs the fence cannot recover.
 
 import { attrStr, type Node } from "../../models/adf.ts";
+import { TEXT_WIDTH } from "../../util/imagesize.ts";
 import {
     isBlankLine,
     isFenceLine,
@@ -536,22 +537,29 @@ function parseImageBlock(text: string): string | null {
  * mirroring the shape Confluence uses for an uploaded file. The file id,
  * collection, localId and alt come from the upload; the node re-renders through
  * the assets map to the same `![[…]]` embed the user wrote (see the media render).
+ * An image of known size is shown at its own width, at most the text width, as
+ * the Confluence editor does; without a size Confluence shows it full size.
  */
 function mediaSingleNode(img: NewImage): Node {
+    const size = img.size;
+    const media = {
+        type: "file",
+        id: img.fileId,
+        collection: img.collection,
+        localId: img.localId,
+        alt: img.alt,
+        ...(size !== undefined && { width: size.width, height: size.height }),
+    };
+    const single = {
+        layout: "center",
+        ...(size !== undefined && {
+            width: Math.min(size.width, TEXT_WIDTH),
+            widthType: "pixel",
+        }),
+    };
     return {
         type: "mediaSingle",
-        attrs: { layout: "center" },
-        content: [
-            {
-                type: "media",
-                attrs: {
-                    type: "file",
-                    id: img.fileId,
-                    collection: img.collection,
-                    localId: img.localId,
-                    alt: img.alt,
-                },
-            },
-        ],
+        attrs: single,
+        content: [{ type: "media", attrs: media }],
     };
 }

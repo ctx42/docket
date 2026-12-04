@@ -562,6 +562,58 @@ describe("Pusher.pushCreate — a page with images", () => {
         expect(note).toContain("![[F1-L0.png]]\n\nMiddle.\n\n![[F2-L1.png]]");
     });
 
+    it("sizes a wide image to the text width", async () => {
+        const fs = new MemFS();
+        const dest = "/vault/team/pic.md";
+        await fs.write(dest, picMD);
+        await fs.write("/vault/_docket-media/pic.png", pngHeader(1500, 600));
+        const q = new QueueHttpClient()
+            .rsp(200, '{"id":"555","version":{"number":1}}') // page POST
+            .rsp(200, ATT) // attachment upload
+            .rsp(200, '{"id":"555","version":{"number":2}}'); // page PUT
+
+        await pusherFor(q, fs).pushCreate(
+            dest,
+            input({ dest, title: "Pic Page" }),
+            new Map(),
+        );
+
+        const single = mediaSingleOf(q.bodyOf(2));
+        expect(single.attrs).toEqual({
+            layout: "center",
+            width: 760,
+            widthType: "pixel",
+        });
+        expect(single.content[0]?.attrs.width).toBe(1500);
+        expect(single.content[0]?.attrs.height).toBe(600);
+    });
+
+    it("keeps a narrow image at its own width", async () => {
+        const fs = new MemFS();
+        const dest = "/vault/team/pic.md";
+        await fs.write(dest, picMD);
+        await fs.write("/vault/_docket-media/pic.png", pngHeader(300, 200));
+        const q = new QueueHttpClient()
+            .rsp(200, '{"id":"555","version":{"number":1}}') // page POST
+            .rsp(200, ATT) // attachment upload
+            .rsp(200, '{"id":"555","version":{"number":2}}'); // page PUT
+
+        await pusherFor(q, fs).pushCreate(
+            dest,
+            input({ dest, title: "Pic Page" }),
+            new Map(),
+        );
+
+        const single = mediaSingleOf(q.bodyOf(2));
+        expect(single.attrs).toEqual({
+            layout: "center",
+            width: 300,
+            widthType: "pixel",
+        });
+        expect(single.content[0]?.attrs.width).toBe(300);
+        expect(single.content[0]?.attrs.height).toBe(200);
+    });
+
     it("deletes the new page and its folder when filling it fails", async () => {
         const fs = new MemFS();
         const dest = "/vault/team/alpha/pic.md";
@@ -598,3 +650,30 @@ describe("Pusher.pushCreate — a page with images", () => {
         expect(await fs.readText("/vault/_docket-media/pic.png")).toBe("IMG");
     });
 });
+
+/** pngHeader returns the first bytes of a PNG file of the given size. */
+function pngHeader(width: number, height: number): Uint8Array {
+    const b = new Uint8Array(24);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    b.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
+    const v = new DataView(b.buffer);
+    v.setUint32(16, width);
+    v.setUint32(20, height);
+    return b;
+}
+
+interface MediaSingle {
+    attrs: Record<string, unknown>;
+    content: { attrs: { width?: number; height?: number } }[];
+}
+
+/** mediaSingleOf returns the first mediaSingle node of a page PUT body. */
+function mediaSingleOf(body: string): MediaSingle {
+    const sent = JSON.parse(body) as { body: { value: string } };
+    const doc = JSON.parse(sent.body.value) as { content: MediaSingle[] };
+    const found = doc.content.find(
+        (n) => (n as unknown as { type: string }).type === "mediaSingle",
+    );
+    if (found === undefined) throw new Error("no mediaSingle in the body");
+    return found;
+}

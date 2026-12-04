@@ -15,6 +15,7 @@
 import type { NewImage } from "../adf/lens/reconstruct.ts";
 import type { ConfluenceClient } from "../confluence/client.ts";
 import type { FileSystem } from "../ports/fs.ts";
+import { imageSize } from "../util/imagesize.ts";
 import {
     isAbsPosix,
     posixBase,
@@ -99,12 +100,14 @@ export async function uploadNewImages(
         };
         uploaded.push(up);
         up.localId = mint();
+        const size = imageSize(bytes);
         images.push({
             path: p.target,
             alt: p.target,
             fileId,
             localId: up.localId,
             collection: `contentId-${pageId}`,
+            ...(size !== null && { size }),
         });
         assets[up.localId] = p.target;
     }

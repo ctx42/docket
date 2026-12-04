@@ -21,6 +21,7 @@ import {
     type Mark,
     type Node,
 } from "../../models/adf.ts";
+import type { ImageSize } from "../../util/imagesize.ts";
 import type { Links } from "../links.ts";
 import {
     isBlankLine,
@@ -83,6 +84,8 @@ export interface NewImage {
     localId: string;
     /** Media `attrs.collection`, e.g. `contentId-<pageID>`. */
     collection: string;
+    /** The image's size in pixels, when its file format is known. */
+    size?: ImageSize;
 }
 
 /**
