@@ -167,7 +167,7 @@ interface Node {
 }
 
 /** byName orders names the way the file explorer does, numbers by value. */
-function byName(a: string, b: string): number {
+export function byName(a: string, b: string): number {
     return a.localeCompare(b, undefined, { numeric: true });
 }
 
@@ -235,26 +235,33 @@ export function runTree(rows: readonly LogRow[]): RunTree {
     return { root: finish(root, "", ""), loose };
 }
 
+/** FoldFolder is the part of a tree folder that {@link RunFolds} reads. */
+export interface FoldFolder {
+    path: string;
+    problem: boolean;
+    folders: readonly FoldFolder[];
+}
+
 /**
- * RunFolds remembers which run-tree folders the user opened or closed. A folder
- * left alone starts closed unless it holds a problem; in a small run every
- * folder is open.
+ * RunFolds remembers which tree folders the user opened or closed: the run
+ * tree's, and the Git tab's change tree's. A folder left alone starts closed
+ * unless it holds a problem; in a small tree every folder is open.
  */
 export class RunFolds {
     private readonly open = new Map<string, boolean>();
 
     /** isOpen reports whether `f` shows its contents. */
-    isOpen(f: RunFolder, small: boolean): boolean {
+    isOpen(f: FoldFolder, small: boolean): boolean {
         return this.open.get(f.path) ?? (small || f.problem);
     }
 
     /** toggle opens a closed folder or closes an open one. */
-    toggle(f: RunFolder, small: boolean): void {
+    toggle(f: FoldFolder, small: boolean): void {
         this.open.set(f.path, !this.isOpen(f, small));
     }
 
     /** setAll opens or closes `f` and every folder under it. */
-    setAll(f: RunFolder, open: boolean): void {
+    setAll(f: FoldFolder, open: boolean): void {
         this.open.set(f.path, open);
         for (const sub of f.folders) this.setAll(sub, open);
     }

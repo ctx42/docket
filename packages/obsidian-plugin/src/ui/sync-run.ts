@@ -8,6 +8,7 @@
 
 import { setIcon, TFile } from "obsidian";
 import type docketPlugin from "../main.ts";
+import { foldButtons } from "./fold-buttons.ts";
 import { destOf, progressPercent } from "./panel-model.ts";
 import type { RunState } from "./run-state.ts";
 import {
@@ -186,32 +187,17 @@ export class RunLog {
         );
     }
 
-    /**
-     * foldButtons appends the hover pair that opens or closes `f` and all
-     * under it. UX: never show the pair at rest or hide it with display, which
-     * shifts the row; it stays hidden until the row is hovered.
-     */
+    /** foldButtons appends the hover pair that opens or closes `f` and all under it. */
     private foldButtons(
         parent: HTMLElement,
         f: RunFolder,
         expand: string,
         collapse: string,
     ): void {
-        const acts = parent.createDiv({ cls: "docket-run-acts" });
-        const button = (icon: string, label: string, open: boolean): void => {
-            const btn = acts.createDiv({
-                cls: "clickable-icon docket-icon-btn",
-                attr: { "aria-label": label },
-            });
-            setIcon(btn, icon);
-            btn.onclick = (e) => {
-                e.stopPropagation();
-                this.folds.setAll(f, open);
-                this.rerender();
-            };
-        };
-        button("chevrons-up-down", expand, true);
-        button("chevrons-down-up", collapse, false);
+        foldButtons(parent, expand, collapse, (open) => {
+            this.folds.setAll(f, open);
+            this.rerender();
+        });
     }
 
     /** renderEntry draws one note: what happened, its detail and version, linked to the file. */
