@@ -7,17 +7,23 @@
 import { type CommentRef, parseMeta, threadAt } from "@docket/core";
 
 /** NoteAction is one docket sync action offered on a note. */
-export type NoteAction = "pull" | "push" | "discard";
+export type NoteAction = "pull" | "push" | "discard" | "create";
 
 /**
  * noteActions returns the actions for a note with frontmatter `fm`, in menu
- * order. Only a note pulled from Confluence (it carries a page id) gets any; an
- * `ignore-push` note gets no push.
+ * order. A note pulled from Confluence (it carries a page id) gets pull, push,
+ * and discard; an `ignore-push` note gets no push. A new note (a title but no
+ * page id) gets create when it lies under the sync root (`inSyncRoot`). A
+ * local note gets nothing.
  */
-export function noteActions(fm: unknown): NoteAction[] {
+export function noteActions(fm: unknown, inSyncRoot = false): NoteAction[] {
     if (fm === null || fm === undefined) return [];
     const meta = parseMeta(fm);
-    if (meta.pageId === "" || meta.local) return [];
+    if (meta.local) return [];
+    if (meta.pageId === "") {
+        const isNew = inSyncRoot && meta.title !== "" && !meta.ignorePush;
+        return isNew ? ["create"] : [];
+    }
     return meta.ignorePush ? ["pull", "discard"] : ["pull", "push", "discard"];
 }
 

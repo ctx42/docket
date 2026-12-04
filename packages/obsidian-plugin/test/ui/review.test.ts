@@ -62,6 +62,18 @@ describe("reviewModel", () => {
             },
         ]);
     });
+
+    it("starts a new note at later unless it is asked to create", () => {
+        const have = reviewModel(
+            [entry("new.md", "new"), entry("other.md", "new")],
+            new Set(["/v/new.md"]),
+        );
+
+        expect(have.rows.map((r) => [r.entry.name, r.start])).toEqual([
+            ["new.md", "create"],
+            ["other.md", "later"],
+        ]);
+    });
 });
 
 describe("reviewCommit", () => {

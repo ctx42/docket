@@ -27,6 +27,27 @@ describe("noteActions", () => {
         expect(have).toEqual(["pull", "discard"]);
     });
 
+    it("offers create on a titled new note under the sync root", () => {
+        const have = noteActions({ title: "New" }, true);
+
+        expect(have).toEqual(["create"]);
+    });
+
+    it.each([
+        ["a note outside the sync root", { title: "New" }, false],
+        ["a note with no title", { tags: ["x"] }, true],
+        ["a local note", { title: "New", docket_local: true }, true],
+        [
+            "an ignore-push note",
+            { title: "New", docket_mode: "ignore-push" },
+            true,
+        ],
+    ])("offers no create on %s", (_, fm, inSyncRoot) => {
+        const have = noteActions(fm, inSyncRoot);
+
+        expect(have).toEqual([]);
+    });
+
     it("hides push on a legacy docket-plugin: ignore-push note", () => {
         const fm = { page_id: "42", "docket-plugin": "ignore-push" };
 

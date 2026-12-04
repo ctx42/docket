@@ -83,6 +83,7 @@ import {
     addNoteItems,
     addReplyItem,
     copyLink,
+    fileActions,
     frontmatter,
     openInConfluence,
     runNoteAction,
@@ -91,7 +92,6 @@ import {
     canPublish,
     canReply,
     type NoteAction,
-    noteActions,
     noteLink,
     replyTarget,
 } from "./ui/note-actions.ts";
@@ -582,9 +582,7 @@ export default class docketPlugin extends Plugin {
                 checkCallback: (checking) => {
                     const file = this.activeNote();
                     if (file === null) return false;
-                    if (
-                        !noteActions(frontmatter(this, file)).includes(action)
-                    ) {
+                    if (!fileActions(this, file).includes(action)) {
                         return false;
                     }
                     if (!checking) void runNoteAction(this, action, file);
@@ -593,6 +591,11 @@ export default class docketPlugin extends Plugin {
             });
         noteCommand("docket-pull-current", "Pull current note", "pull");
         noteCommand("docket-push-current", "Push current note…", "push");
+        noteCommand(
+            "docket-create-current",
+            "Create current note on Confluence…",
+            "create",
+        );
         noteCommand(
             "docket-discard-current",
             "Discard local changes in current note…",

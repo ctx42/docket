@@ -27,14 +27,16 @@ export interface PushChoice {
 
 /**
  * reviewPush opens the push review over `entries` and resolves the user's
- * choice, or `null` when they cancel or close it.
+ * choice, or `null` when they cancel or close it. A new note whose dest is in
+ * `create` starts at "Create page".
  */
 export function reviewPush(
     app: App,
     entries: PreflightEntry[],
+    create: ReadonlySet<string> = new Set(),
 ): Promise<PushChoice | null> {
     return new Promise((resolve) => {
-        new PushReviewModal(app, entries, resolve).open();
+        new PushReviewModal(app, entries, create, resolve).open();
     });
 }
 
@@ -56,13 +58,14 @@ class PushReviewModal extends Modal {
     constructor(
         app: App,
         private readonly entries: PreflightEntry[],
+        private readonly create: ReadonlySet<string>,
         private readonly resolve: (c: PushChoice | null) => void,
     ) {
         super(app);
     }
 
     override onOpen(): void {
-        const { rows, hidden } = reviewModel(this.entries);
+        const { rows, hidden } = reviewModel(this.entries, this.create);
         this.modalEl.addClass("docket-review");
         this.setTitle("Push to Confluence");
         for (const r of rows) {
@@ -142,7 +145,9 @@ class PushReviewModal extends Modal {
         if (r.control === "new") {
             const dd = new DropdownComponent(row);
             for (const [value, text] of NEW_OPTIONS) dd.addOption(value, text);
-            dd.setValue("later").onChange((v) => {
+            const start = r.start ?? "later";
+            if (start !== "later") this.answers.set(e.dest, start);
+            dd.setValue(start).onChange((v) => {
                 this.answers.set(e.dest, v as NewChoice);
                 this.refresh();
             });

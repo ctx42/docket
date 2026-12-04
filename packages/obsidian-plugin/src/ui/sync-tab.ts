@@ -6,17 +6,18 @@
 // check (sync-changes.ts) and the last run (sync-run.ts). DOM shell; the logic
 // is note-state.ts, review.ts, summary.ts and panel-model.ts.
 
-import {
-    hasConflictMarkers,
-    posixClean,
-    syncFolderProblem,
-} from "@docket/core";
+import { hasConflictMarkers, syncFolderProblem } from "@docket/core";
 import { Menu, Notice, normalizePath, setIcon, type TFile } from "obsidian";
 import { leanTerminalProblem } from "../lean-terminal.ts";
 import type docketPlugin from "../main.ts";
 import { confluenceTitles, editLocation } from "../settings/location-modal.ts";
 import { putLocation } from "../settings/locations.ts";
-import { addNoteItems, frontmatter, runNoteAction } from "./menus.ts";
+import {
+    addNoteItems,
+    frontmatter,
+    inSyncRoot,
+    runNoteAction,
+} from "./menus.ts";
 import { type NoteAction, noteLink } from "./note-actions.ts";
 import { type NoteStateKind, noteState } from "./note-state.ts";
 import { toDest } from "./operations.ts";
@@ -51,6 +52,7 @@ const ACTION_BUTTON: Record<NoteAction, string> = {
     pull: "Pull",
     push: "Push…",
     discard: "Discard…",
+    create: "Create…",
 };
 
 /** SyncHost is what the tab needs from the panel that holds it. */
@@ -288,11 +290,10 @@ export class SyncTab {
             return;
         }
         const dest = toDest(file.path);
-        const root0 = posixClean(this.plugin.settings.syncRoot || ".");
         const state = noteState({
             dest,
             fm: frontmatter(this.plugin, file),
-            inSyncRoot: root0 === "." || dest.startsWith(`${root0}/`),
+            inSyncRoot: inSyncRoot(this.plugin, file),
             conflicts: this.hasConflicts(file),
             mtime: file.stat.mtime,
             status: this.plugin.controller.status,

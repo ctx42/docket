@@ -158,9 +158,13 @@ export class SyncController {
     /**
      * push pre-flights the target, opens the review, and pushes what the user
      * picks under a fresh run. The pre-flight holds the busy flag; the review
-     * does not, so a run started meanwhile makes the commit refuse.
+     * does not, so a run started meanwhile makes the commit refuse. A new note
+     * whose dest is in `create` starts the review at "Create page".
      */
-    async push(target: Target): Promise<void> {
+    async push(
+        target: Target,
+        create: ReadonlySet<string> = new Set(),
+    ): Promise<void> {
         if (this.refuseBusy() || this.refuseRun()) return;
         await this.saveEditors();
         const rt = this.runtime();
@@ -181,7 +185,7 @@ export class SyncController {
             new Notice("docket: nothing to push");
             return;
         }
-        const choice = await reviewPush(this.app, entries);
+        const choice = await reviewPush(this.app, entries, create);
         if (choice === null) return;
         await this.execute("pushing", async (rt, reporter) => {
             await markNever(rt, choice.never);

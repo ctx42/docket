@@ -26,6 +26,8 @@ export interface ReviewRow {
     kind: "info" | "warn" | "err";
     /** The one-line note under the page name. */
     note: string;
+    /** A new note's first answer (`new` rows only): `later` unless asked to create. */
+    start?: NewChoice;
 }
 
 /** ReviewModel is the rows a push review lists plus the count it hides. */
@@ -40,9 +42,13 @@ export interface ReviewModel {
  * change nothing — `unchanged`, or `remote-moved` with no local change — is
  * hidden and only counted. Modified and diverged notes are ticked by default
  * (a diverged push three-way-merges, or is refused on a real conflict); new
- * notes start at "later"; refused and skipped notes are locked.
+ * notes start at "later", or at "create" when their dest is in `create`;
+ * refused and skipped notes are locked.
  */
-export function reviewModel(entries: PreflightEntry[]): ReviewModel {
+export function reviewModel(
+    entries: PreflightEntry[],
+    create: ReadonlySet<string> = new Set(),
+): ReviewModel {
     const rows: ReviewRow[] = [];
     let hidden = 0;
     for (const e of entries) {
@@ -75,6 +81,7 @@ export function reviewModel(entries: PreflightEntry[]): ReviewModel {
                     control: "new",
                     kind: "info",
                     note: "New page, not on Confluence yet",
+                    start: create.has(e.dest) ? "create" : "later",
                 });
                 break;
             case "refused":

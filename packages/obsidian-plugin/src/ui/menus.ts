@@ -6,6 +6,7 @@
 // every place offers the same actions under the same names. DOM + obsidian
 // glue; which actions a note gets is note-actions.ts.
 
+import { posixClean } from "@docket/core";
 import {
     type Editor,
     type Menu,
@@ -32,11 +33,23 @@ const NOTE_ITEMS: Record<NoteAction, [string, string, boolean]> = {
     pull: ["Pull from Confluence", "arrow-down", false],
     push: ["Push to Confluence…", "arrow-up", false],
     discard: ["Discard local changes…", "rotate-ccw", true],
+    create: ["Create on Confluence…", "file-plus", false],
 };
 
 /** frontmatter returns a file's cached frontmatter, or undefined. */
 export function frontmatter(plugin: docketPlugin, file: TFile): unknown {
     return plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+}
+
+/** inSyncRoot reports whether `file` lies under the configured sync root. */
+export function inSyncRoot(plugin: docketPlugin, file: TFile): boolean {
+    const root = posixClean(plugin.settings.syncRoot || ".");
+    return root === "." || toDest(file.path).startsWith(`${root}/`);
+}
+
+/** fileActions returns the note actions `file` offers (see {@link noteActions}). */
+export function fileActions(plugin: docketPlugin, file: TFile): NoteAction[] {
+    return noteActions(frontmatter(plugin, file), inSyncRoot(plugin, file));
 }
 
 /** runNoteAction runs one note action on `file` through the controller. */
@@ -49,6 +62,9 @@ export function runNoteAction(
     const c = plugin.controller;
     if (action === "pull") return c.pull({ kind: "notes", dests });
     if (action === "push") return c.push({ kind: "notes", dests });
+    if (action === "create") {
+        return c.push({ kind: "notes", dests }, new Set(dests));
+    }
     return c.discard(dests);
 }
 
@@ -82,7 +98,7 @@ export function addNoteItems(
     skip: NoteAction[] = [],
 ): boolean {
     const fm = frontmatter(plugin, file);
-    const actions = noteActions(fm).filter((a) => !skip.includes(a));
+    const actions = fileActions(plugin, file).filter((a) => !skip.includes(a));
     const busy = plugin.controller.busy;
     for (const a of actions) {
         const [title, icon, warning] = NOTE_ITEMS[a];

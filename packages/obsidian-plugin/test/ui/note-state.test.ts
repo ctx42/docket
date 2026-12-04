@@ -68,10 +68,22 @@ describe("noteState", () => {
         expect(have.detail).toBe("Check status to compare with Confluence");
     });
 
-    it("calls a titled note under the sync root new", () => {
+    it("calls a titled note under the sync root new, offering create", () => {
         const have = noteState(facts({ fm: { title: "T" } }));
 
         expect(have.kind).toBe("new");
+        expect(have.detail).toBe("Not on Confluence yet");
+        expect(have.actions).toEqual(["create"]);
+        expect(have.primary).toBe("create");
+    });
+
+    it("calls a titled local note unsynced", () => {
+        const have = noteState(
+            facts({ fm: { title: "T", docket_local: true } }),
+        );
+
+        expect(have.kind).toBe("unsynced");
+        expect(have.actions).toEqual([]);
     });
 
     it("puts conflict markers before the report", () => {

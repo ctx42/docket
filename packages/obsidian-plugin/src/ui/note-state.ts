@@ -60,7 +60,7 @@ export interface NoteState {
  */
 export function noteState(f: NoteFacts): NoteState {
     const meta = parseMeta(f.fm ?? {});
-    const actions = noteActions(f.fm);
+    const actions = noteActions(f.fm, f.inSyncRoot);
     const base = { version: meta.pageVersion, actions };
     const make = (
         kind: NoteStateKind,
@@ -76,8 +76,8 @@ export function noteState(f: NoteFacts): NoteState {
     });
 
     if (meta.pageId === "") {
-        if (f.inSyncRoot && meta.title !== "" && !meta.ignorePush) {
-            return make("new", "New page", "Push to create it on Confluence");
+        if (actions.includes("create")) {
+            return make("new", "New page", "Not on Confluence yet", "create");
         }
         return make("unsynced", "Not synced with Confluence", "");
     }
