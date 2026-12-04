@@ -54,6 +54,8 @@ describe("assetName", () => {
                 title: "a.png",
                 mediaType: "image/png",
                 downloadLink: "/d",
+                id: "att1",
+                fileSize: 0,
             }),
         ).toBe("F1-L1.png");
     });
@@ -70,6 +72,8 @@ describe("assetName", () => {
             title: " GVZ: a|b#c^d[e]f/g.pdf ",
             mediaType: "application/pdf",
             downloadLink: "/d",
+            id: "att1",
+            fileSize: 0,
         };
         expect(assetName(ref, att)).toBe("F1-L1-GVZ_ a_b_c_d_e_f_g.pdf");
     });
@@ -86,6 +90,8 @@ describe("assetName", () => {
             title: "",
             mediaType: "image/png",
             downloadLink: "/d",
+            id: "att1",
+            fileSize: 0,
         };
         expect(assetName(ref, att)).toBe("F1-L1.png");
     });

@@ -24,6 +24,9 @@ function parent(path: string): string {
 export class MemFS implements FileSystem {
     private readonly files = new Map<string, Uint8Array>();
     private readonly dirs = new Set<string>(["/"]);
+    /** The write count at each file's last write, standing in for its mtime. */
+    private readonly mtimes = new Map<string, number>();
+    private writeCount = 0;
 
     read(path: string): Promise<Uint8Array> {
         const data = this.files.get(clean(path));
@@ -42,6 +45,7 @@ export class MemFS implements FileSystem {
         const bytes =
             typeof data === "string" ? new TextEncoder().encode(data) : data;
         this.files.set(key, bytes);
+        this.mtimes.set(key, ++this.writeCount);
         this.registerParents(key);
         return Promise.resolve();
     }
@@ -91,7 +95,11 @@ export class MemFS implements FileSystem {
         const key = clean(path);
         const file = this.files.get(key);
         if (file !== undefined) {
-            return Promise.resolve({ isDirectory: false, size: file.length });
+            return Promise.resolve({
+                isDirectory: false,
+                size: file.length,
+                mtimeMs: this.mtimes.get(key) ?? 0,
+            });
         }
         if (this.dirs.has(key)) {
             return Promise.resolve({ isDirectory: true, size: 0 });

@@ -77,6 +77,13 @@ import {
 } from "./drafts.ts";
 import { mdFilesUnder } from "./fswalk.ts";
 import {
+    applyImageVersions,
+    editedImages,
+    rememberImages,
+    renameImageVersions,
+    uploadImageVersions,
+} from "./imageedit.ts";
+import {
     canonicalizeImages,
     deleteAttachments,
     type MintLocalId,
@@ -782,6 +789,14 @@ export class Pusher {
             this.d.assetsDir,
             assets,
         );
+        await rememberImages(
+            this.d.fs,
+            this.d.cacheDir,
+            name,
+            dest,
+            assets,
+            uploaded.map((u) => u.localId),
+        );
         await refreshAfterPush(
             this.d.fs,
             this.d.cacheDir,
@@ -885,6 +900,13 @@ export class Pusher {
             this.d.config.host,
         );
         const force = this.d.force ?? false;
+        const edited = await editedImages(
+            this.d.fs,
+            this.d.cacheDir,
+            name,
+            dest,
+            assets,
+        );
 
         // Upload any user-added local images first so the lens can splice them in;
         // an attachment already uploaded is an orphan until the PUT succeeds, so a
@@ -916,7 +938,8 @@ export class Pusher {
             const docJSON = JSON.stringify(next.doc);
             if (
                 docJSON === JSON.stringify(base.doc) &&
-                meta.title === base.title
+                meta.title === base.title &&
+                edited.length === 0
             ) {
                 await deleteAttachments(this.d.client, uploaded);
                 uploaded = [];
@@ -949,6 +972,17 @@ export class Pusher {
                 };
             }
 
+            // An edited image goes up as a new version of its attachment. A
+            // version can't be taken back, so a failed page update below
+            // leaves it on Confluence; the page still shows the old version
+            // when the new one has its own fileId.
+            const versions = await uploadImageVersions(
+                this.d.client,
+                this.d.fs,
+                meta.pageId,
+                base.doc,
+                edited,
+            );
             const pushed = await pushDoc(
                 this.d.client,
                 meta,
@@ -964,11 +998,12 @@ export class Pusher {
                 bodyLine,
                 resolving,
             );
+            const sentJSON = applyImageVersions(pushed.docJSON, versions);
             await this.d.client.updatePage(
                 meta.pageId,
                 meta.title,
                 pushed.version,
-                pushed.docJSON,
+                sentJSON,
             );
 
             // The remote is now updated: the push has SUCCEEDED and must never be
@@ -1000,13 +1035,28 @@ export class Pusher {
                     this.d.assetsDir,
                     assets,
                 );
+                await renameImageVersions(
+                    this.d.fs,
+                    dest,
+                    this.d.assetsDir,
+                    assets,
+                    versions,
+                );
+                await rememberImages(
+                    this.d.fs,
+                    this.d.cacheDir,
+                    name,
+                    dest,
+                    assets,
+                    [...versions.keys(), ...pushedImages.map((u) => u.localId)],
+                );
                 warning = joinWarnings(
                     warning,
                     await this.refreshNote(
                         dest,
                         name,
                         meta,
-                        pushed.docJSON,
+                        sentJSON,
                         pushed.version,
                         assets,
                         links,
@@ -1425,7 +1475,14 @@ async function localChange(
         resolves: [],
         replies: [],
     };
-    if (await unchangedLocally(fs, cacheDir, name, meta.pageVersion, dest)) {
+    // An image whose file was replaced changes the page with the note as is.
+    const edited =
+        (await editedImages(fs, cacheDir, name, dest, metaAssets(meta)))
+            .length > 0;
+    if (
+        !edited &&
+        (await unchangedLocally(fs, cacheDir, name, meta.pageVersion, dest))
+    ) {
         return none;
     }
     try {
@@ -1459,7 +1516,8 @@ async function localChange(
             return { ...none, refusal: refusalReason(images.refusal, name) };
         }
         if (
-
+            edited ||
+            images.pending > 0 ||
             resolves.length > 0 ||
             replies.some((r) => r.mark === "")
         ) {

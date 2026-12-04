@@ -601,9 +601,11 @@ describe("fetchAttachments", () => {
                 body: JSON.stringify({
                     results: [
                         {
+                            id: "att1",
                             fileId: "F1",
                             title: "a.png",
                             mediaType: "image/png",
+                            fileSize: 42,
                             downloadLink: "/download/a",
                         },
                     ],
@@ -630,10 +632,12 @@ describe("fetchAttachments", () => {
 
         expect([...atts.keys()].sort()).toEqual(["F1", "F2"]);
         expect(atts.get("F1")).toEqual({
+            id: "att1",
             fileId: "F1",
             title: "a.png",
             mediaType: "image/png",
             downloadLink: "/download/a",
+            fileSize: 42,
         });
         expect(atts.get("F2")?.mediaType).toBe("image/jpeg");
     });

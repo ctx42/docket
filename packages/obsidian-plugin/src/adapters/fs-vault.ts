@@ -20,9 +20,11 @@ export interface VaultAdapter {
     list(path: string): Promise<{ files: string[]; folders: string[] }>;
     remove(path: string): Promise<void>;
     rmdir(path: string, recursive: boolean): Promise<void>;
-    stat(
-        path: string,
-    ): Promise<{ type: "file" | "folder"; size: number } | null>;
+    stat(path: string): Promise<{
+        type: "file" | "folder";
+        size: number;
+        mtime?: number;
+    } | null>;
 }
 
 /** VaultFileSystem implements the core {@link FileSystem} over a {@link VaultAdapter}. */
@@ -103,6 +105,7 @@ export class VaultFileSystem implements FileSystem {
         return {
             isDirectory: st.type === "folder",
             size: st.type === "folder" ? 0 : st.size,
+            ...(st.mtime !== undefined && { mtimeMs: st.mtime }),
         };
     }
 }

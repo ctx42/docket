@@ -60,6 +60,10 @@ export class NodeFS implements FileSystem {
         const isDirectory = s.isDirectory();
         // FileStat.size is documented 0 for directories (both Obsidian adapters
         // agree); the raw directory size (e.g. 4096) would leak here otherwise.
-        return { isDirectory, size: isDirectory ? 0 : s.size };
+        return {
+            isDirectory,
+            size: isDirectory ? 0 : s.size,
+            mtimeMs: s.mtimeMs,
+        };
     }
 }

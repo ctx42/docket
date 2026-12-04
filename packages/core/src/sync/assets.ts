@@ -69,6 +69,8 @@ export interface ImagePlan {
     assets: Record<string, string>;
     /** The attachments to fetch, each with the vault path it is written to. */
     downloads: { link: string; path: string }[];
+    /** The page's attachments by fileId; empty when the page has no images. */
+    attachments: Map<string, Attachment>;
 }
 
 /**
@@ -85,11 +87,16 @@ export async function planImages(
     dest: string,
     refs: MediaRef[],
 ): Promise<ImagePlan> {
-    const plan: ImagePlan = { assets: {}, downloads: [] };
+    const plan: ImagePlan = {
+        assets: {},
+        downloads: [],
+        attachments: new Map(),
+    };
     if (refs.length === 0) {
         return plan;
     }
     const atts = await client.fetchAttachments(pageId);
+    plan.attachments = atts;
     for (const ref of refs) {
         const att = atts.get(ref.fileId);
         if (att === undefined) {
@@ -117,11 +124,27 @@ export async function downloadImages(
     dest: string,
     refs: MediaRef[],
 ): Promise<Record<string, string>> {
+    return (await fetchImages(client, fs, assetsDir, pageId, dest, refs))
+        .assets;
+}
+
+/**
+ * fetchImages is {@link downloadImages} returning the whole {@link ImagePlan},
+ * so the caller also gets the attachment list it fetched.
+ */
+export async function fetchImages(
+    client: ConfluenceClient,
+    fs: FileSystem,
+    assetsDir: string,
+    pageId: string,
+    dest: string,
+    refs: MediaRef[],
+): Promise<ImagePlan> {
     const plan = await planImages(client, assetsDir, pageId, dest, refs);
     for (const d of plan.downloads) {
         await ensureAsset(client, fs, d.link, d.path);
     }
-    return plan.assets;
+    return plan;
 }
 
 /**

@@ -15,6 +15,12 @@ export interface FileStat {
     readonly isDirectory: boolean;
     /** The entry's size in bytes (0 for directories). */
     readonly size: number;
+    /**
+     * The time the entry was last modified, in milliseconds. Only compared
+     * for equality, to skip re-reading an unchanged file; absent when the
+     * backend can't tell.
+     */
+    readonly mtimeMs?: number;
 }
 
 /** Asynchronous read/write access to a hierarchical filesystem. */

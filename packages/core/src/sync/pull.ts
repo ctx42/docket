@@ -45,7 +45,7 @@ import type { FileSystem } from "../ports/fs.ts";
 import type { Reporter } from "../ports/progress.ts";
 import { posixClean, posixDir, posixJoin } from "../util/path.ts";
 import { mapPool } from "../util/pool.ts";
-import { assetsFromDisk, downloadImages } from "./assets.ts";
+import { assetsFromDisk, fetchImages } from "./assets.ts";
 import { recordThreads, toRenderComments, writeRecord } from "./comments.ts";
 import {
     collides,
@@ -56,6 +56,7 @@ import {
 } from "./discover.ts";
 import { placeDrafts, readDrafts, threadGone } from "./drafts.ts";
 import { dirEmpty, mdFilesUnder } from "./fswalk.ts";
+import { recordImages } from "./imageedit.ts";
 import {
     buildLinkIndex,
     type DiscoveredPage,
@@ -480,7 +481,7 @@ export class Puller {
      * On a version/cache hit (`cacheHit`) the images were downloaded by an earlier
      * pull, so it rebuilds the assets map from disk ({@link assetsFromDisk}) rather
      * than re-listing the page's attachments — the round-trip the version probe is
-     * meant to save. It falls back to a full {@link downloadImages} when any
+     * meant to save. It falls back to a full {@link fetchImages} when any
      * referenced image is missing on disk (an earlier pull may have cached the ADF
      * then been interrupted before downloading them).
      *
@@ -517,18 +518,32 @@ export class Puller {
 
         const doc = pageDoc(page);
         const refs = fileMedia(doc);
-        const assets =
-            (cacheHit
-                ? await assetsFromDisk(this.d.fs, this.d.assetsDir, dest, refs)
-                : null) ??
-            (await downloadImages(
-                this.d.client,
-                this.d.fs,
-                this.d.assetsDir,
-                page.id,
-                dest,
-                refs,
-            ));
+        const onDisk = cacheHit
+            ? await assetsFromDisk(this.d.fs, this.d.assetsDir, dest, refs)
+            : null;
+        const plan =
+            onDisk === null
+                ? await fetchImages(
+                      this.d.client,
+                      this.d.fs,
+                      this.d.assetsDir,
+                      page.id,
+                      dest,
+                      refs,
+                  )
+                : null;
+        const assets = onDisk ?? plan?.assets ?? {};
+        await recordImages(
+            this.d.fs,
+            this.d.cacheDir,
+            page.name,
+            dest,
+            assets,
+            refs,
+            async () =>
+                plan?.attachments ??
+                (await this.d.client.fetchAttachments(page.id)),
+        );
         const md = renderNote(this.d, doc, dest, assets, comments);
 
         const mdCache = `${adfPath.slice(0, -".json".length)}.md`;

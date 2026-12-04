@@ -61,6 +61,7 @@ export class NodeFileSystem implements FileSystem {
         return {
             isDirectory: st.isDirectory(),
             size: st.isDirectory() ? 0 : st.size,
+            mtimeMs: st.mtimeMs,
         };
     }
 }

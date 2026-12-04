@@ -127,11 +127,15 @@ export interface ChildrenPage {
 
 /** Attachment is the subset of a Confluence v2 attachment the sync layer reads. */
 export interface Attachment {
+    /** The v2 attachment id, `att` and the v1 content id (`att77`). */
+    id: string;
     fileId: string;
     title: string;
     mediaType: string;
     /** Site-relative download path; it lacks the `/wiki` prefix and redirects. */
     downloadLink: string;
+    /** The size of the current version in bytes; 0 when not reported. */
+    fileSize: number;
 }
 
 /**
@@ -566,10 +570,12 @@ export class ConfluenceClient {
             for (const r of asArr(o["results"])) {
                 const a = asObj(r);
                 const att: Attachment = {
+                    id: asStr(a["id"]),
                     fileId: asStr(a["fileId"]),
                     title: asStr(a["title"]),
                     mediaType: asStr(a["mediaType"]),
                     downloadLink: asStr(a["downloadLink"]),
+                    fileSize: asInt(a["fileSize"]),
                 };
                 out.set(att.fileId, att);
             }
@@ -821,6 +827,45 @@ export class ConfluenceClient {
         filename: string,
         bytes: Uint8Array,
     ): Promise<{ fileId: string; contentId: string }> {
+        return this.postAttachment(
+            `${this.cfg.host}/wiki/rest/api/content/${pageId}/child/attachment`,
+            filename,
+            bytes,
+        );
+    }
+
+    /**
+     * uploadAttachmentVersion uploads `bytes` as a new version of the
+     * attachment with v2 id `attachmentId` (`att77`; a bare v1 id works too)
+     * on page `pageId`, through the v1 `…/child/attachment/{id}/data`
+     * multipart endpoint. It returns the fileId of the new version, which may
+     * differ from the old one. A version can't be taken back once uploaded.
+     */
+    async uploadAttachmentVersion(
+        pageId: string,
+        attachmentId: string,
+        filename: string,
+        bytes: Uint8Array,
+    ): Promise<{ fileId: string; contentId: string }> {
+        const id = attachmentId.replace(/^att/, "");
+        return this.postAttachment(
+            `${this.cfg.host}/wiki/rest/api/content/${pageId}/child/attachment/${id}/data`,
+            filename,
+            bytes,
+        );
+    }
+
+    /**
+     * postAttachment POSTs `bytes` as the multipart file `filename` to the v1
+     * attachment endpoint `url` and returns the fileId and content id of the
+     * attachment in the response: the first of `results` for a create, the
+     * object itself for a new version.
+     */
+    private async postAttachment(
+        url: string,
+        filename: string,
+        bytes: Uint8Array,
+    ): Promise<{ fileId: string; contentId: string }> {
         const boundary = "----docketFormBoundary7MA4YWxkTrZu0gW";
         const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
         const head = enc(
@@ -831,7 +876,7 @@ export class ConfluenceClient {
         const body = concatBytes(head, bytes, enc(`\r\n--${boundary}--\r\n`));
         const resp = await this.http.do({
             method: "POST",
-            url: `${this.cfg.host}/wiki/rest/api/content/${pageId}/child/attachment`,
+            url,
             headers: {
                 Authorization: this.auth,
                 "Content-Type": `multipart/form-data; boundary=${boundary}`,
@@ -848,7 +893,10 @@ export class ConfluenceClient {
         } catch (err) {
             throw new Error(`decoding upload response: ${message(err)}`);
         }
-        const first = asObj(asArr(asObj(ur)["results"])[0]);
+        const o = asObj(ur);
+        const first = Array.isArray(o["results"])
+            ? asObj(asArr(o["results"])[0])
+            : o;
         const fileId = asStr(asObj(first["extensions"])["fileId"]);
         if (fileId === "") {
             throw new Error(`upload ${filename}: response carried no fileId`);
