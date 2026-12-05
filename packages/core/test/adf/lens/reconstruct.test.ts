@@ -1564,6 +1564,37 @@ describe("put image", () => {
         expect(attrStr(file?.attrs, "alt")).toBe("shot");
     });
 
+    it("an embed glued to the text around it inserts as its own block", () => {
+        const img: NewImage = {
+            path: "pics/new.png",
+            alt: "shot",
+            fileId: "F9",
+            localId: "abc123def456",
+            collection: "contentId-42",
+        };
+        const out = put(
+            newADF(base),
+            "intro\n\nabove\n![[new.png]]\nbelow",
+            null,
+            null,
+            [img],
+        );
+        const have = (out.doc.content ?? []).map((n) => n.type);
+        expect(have).toEqual([
+            "paragraph",
+            "paragraph",
+            "mediaSingle",
+            "paragraph",
+        ]);
+        expect(texts(out)).toEqual(["intro", "above", "", "below"]);
+    });
+
+    it("an embed sharing its line with text is rejected by name", () => {
+        expect(() =>
+            put(newADF(base), "intro\n\n![[new.png]] below", null, null, null),
+        ).toThrow("an image embed must stand on a line of its own");
+    });
+
     it("inserting an image with no upload is rejected", () => {
         expect(() =>
             put(newADF(base), "intro\n\n![[untracked.png]]", null, null, null),

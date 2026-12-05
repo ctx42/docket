@@ -268,6 +268,8 @@ function normalizeTable(text: string): string {
  * (whose multi-paragraph items are blank-line separated). A blank line inside a
  * list is internal when the next non-blank line is an item continuation
  * (indented) or the next item marker of the same kind; otherwise it ends the list.
+ * Outside a list, a lone image embed line also splits a block from text glued to
+ * it with no blank line (see {@link embedBoundary}): an image is its own node.
  */
 export function segmentBody(body: string): MdBlock[] {
     const lines = body.split("\n");
@@ -325,6 +327,9 @@ export function segmentBody(body: string): MdBlock[] {
             inList = true;
             kind = listKind(ln);
         }
+        if (!inList && embedBoundary(cur, ln)) {
+            flush();
+        }
         push(i, ln);
     }
     flush();
@@ -355,6 +360,31 @@ function joinCaptions(blocks: MdBlock[]): MdBlock[] {
         out.push(b);
     }
     return out;
+}
+
+/**
+ * embedBoundary reports whether ln starts a new block after the lines in cur: a
+ * run of lone image embeds and the text glued to it on the next line are apart.
+ * The render emits a mediaSingle or mediaGroup as embed lines, a caption fence
+ * at most following, and never glues paragraph text to one, so a note written
+ * that way still splits into the blocks a pull would render. A quote or table
+ * keeps a glued embed, which stays read-only inside it.
+ */
+function embedBoundary(cur: string[], ln: string): boolean {
+    const last = cur[cur.length - 1];
+    if (last === undefined) {
+        return false;
+    }
+    const first = cur[0] ?? "";
+    if (first.startsWith(">") || first.startsWith("|")) {
+        return false;
+    }
+    return isEmbedLine(last) !== isEmbedLine(ln);
+}
+
+/** isEmbedLine reports whether ln holds a lone Obsidian embed `![[…]]`. */
+function isEmbedLine(ln: string): boolean {
+    return /^!\[\[[^\]]+\]\]$/.test(ln.trim());
 }
 
 /** isCaptionFence reports whether text is a frozen ` ```adf ` caption node. */

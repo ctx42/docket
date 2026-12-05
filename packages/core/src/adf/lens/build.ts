@@ -142,6 +142,9 @@ function buildDispatch(
         }
         throw new Error(`image "${target}" has no uploaded attachment`);
     }
+    if (text.startsWith("![[")) {
+        throw new Error("an image embed must stand on a line of its own");
+    }
     if (!insertableAsLeaf(text)) {
         throw new Error(
             "a directive, comment or unsupported marker block cannot be inserted",
