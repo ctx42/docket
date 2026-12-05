@@ -25,7 +25,7 @@ interface Shown {
 
 /** INLINE matches the inline Markdown a row shows styled, one form per group. */
 const INLINE =
-    /\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|`([^`]+)`|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)]*)\)/gu;
+    /\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|`([^`]+)`|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/gu;
 
 /**
  * rowRuns returns the runs of one row: `side` with its inline Markdown

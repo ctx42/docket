@@ -62,6 +62,16 @@ describe("rowRuns", () => {
         ]);
     });
 
+    it("keeps a link whose target holds parentheses whole", () => {
+        const have = rowRuns(null, "value, [the date](g.md#Date-(LMD)), or");
+
+        expect(have).toEqual([
+            { kind: "same", text: "value, ", style: "" },
+            { kind: "same", text: "the date", style: "l" },
+            { kind: "same", text: ", or", style: "" },
+        ]);
+    });
+
     it("keeps markers that never close as text", () => {
         const have = rowRuns(null, "a ** b [c");
 
