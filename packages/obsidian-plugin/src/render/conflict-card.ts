@@ -23,7 +23,13 @@ import {
     editByHand,
     toggleBefore,
 } from "./conflict-state.ts";
-import { compareURL, type Run, remoteNote, rowRuns } from "./conflict-text.ts";
+import {
+    compareURL,
+    remoteNote,
+    rowRuns,
+    type Sentence,
+    sideRows,
+} from "./conflict-text.ts";
 
 /**
  * ConflictCard draws one conflict block. It finds its block again by number
@@ -207,23 +213,14 @@ function cardRows(
     text: string,
 ): void {
     if (c.base !== null && before) {
-        row(
-            root,
-            "is-base",
-            "Before",
-            baseNote(c.baseLabel),
-            rowRuns(null, c.base),
-        );
+        row(root, "is-base", "Before", baseNote(c.baseLabel), [
+            { runs: rowRuns(null, c.base), changed: false },
+        ]);
     }
-    row(root, "is-yours", "Yours", "not pushed", rowRuns(c.base, c.local));
+    const sides = sideRows(c.base, c.local, c.remote);
+    row(root, "is-yours", "Yours", "not pushed", sides.yours);
     const remote = remoteNote(c.remoteLabel);
-    const side = row(
-        root,
-        "is-remote",
-        remote.who,
-        remote.note,
-        rowRuns(c.base, c.remote),
-    );
+    const side = row(root, "is-remote", remote.who, remote.note, sides.remote);
     if (remote.title !== "") side.setAttr("title", remote.title);
     const url = compareURL(text, c.baseLabel, c.remoteLabel);
     if (url !== null) {
@@ -252,30 +249,37 @@ function parseAt(view: EditorView, n: number): number | undefined {
 
 /**
  * row adds one version row: who and when on the left, the marked text on the
- * right. It returns the left column.
+ * right, each changed sentence tinted. It returns the left column.
  */
 function row(
     root: HTMLElement,
     cls: string,
     who: string,
     note: string,
-    text: Run[],
+    text: Sentence[],
 ): HTMLElement {
     const el = root.createDiv({ cls: `docket-conflict-row ${cls}` });
     const side = el.createDiv({ cls: "docket-conflict-who" });
     side.createEl("b", { text: who });
     if (note !== "") side.createSpan({ text: note });
     const body = el.createDiv({ cls: "docket-conflict-text" });
-    for (const r of text) {
-        if (r.kind === "same" && r.style === "") {
-            body.appendText(r.text);
-            continue;
+    for (const s of text) {
+        const into = s.changed
+            ? body.createSpan({ cls: "docket-conflict-sentence" })
+            : body;
+        for (const r of s.runs) {
+            if (r.kind === "same" && r.style === "") {
+                into.appendText(r.text);
+                continue;
+            }
+            const el = into.createEl(TAGS[r.style] ?? "span", {
+                text: r.text,
+            });
+            if (r.style === "l") el.addClass("docket-conflict-link");
+            if (r.kind !== "same") el.addClass(`is-${r.kind}`);
         }
-        const el = body.createEl(TAGS[r.style] ?? "span", { text: r.text });
-        if (r.style === "l") el.addClass("docket-conflict-link");
-        if (r.kind !== "same") el.addClass(`is-${r.kind}`);
     }
-    if (text.every((r) => r.kind === "del")) {
+    if (text.every((s) => s.runs.every((r) => r.kind === "del"))) {
         body.createSpan({ cls: "docket-conflict-empty", text: "(removed)" });
     }
     return side;

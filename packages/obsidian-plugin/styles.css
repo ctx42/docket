@@ -1740,6 +1740,20 @@ div:hover > .docket-sign-topdelete {
     text-decoration: underline;
 }
 
+.docket-conflict-sentence {
+    border-radius: 3px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+
+.docket-conflict-row.is-yours .docket-conflict-sentence {
+    background: rgba(var(--color-blue-rgb), 0.13);
+}
+
+.docket-conflict-row.is-remote .docket-conflict-sentence {
+    background: rgba(var(--color-orange-rgb), 0.13);
+}
+
 .docket-conflict-row.is-yours .is-add {
     border-bottom: 2px solid rgba(var(--color-blue-rgb), 0.75);
     border-radius: 2px;

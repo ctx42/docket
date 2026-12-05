@@ -172,6 +172,12 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   pushed"), Confluence vN (orange 3 px bar). Each row shows inline Markdown
   styled, its words marked against Before: added text tinted 22 % with a
   2 px underline in the side's colour, removed text struck and faint.
+- Conflict card sentences: each sentence of Yours or Confluence that changed
+  gets a 13 % tint in the side's colour, its changed words the marks above;
+  unchanged sentences stay plain. Without a Before, each side is marked
+  against the other and nothing is struck. A sentence more than half new, or,
+  without a Before, two sides sharing under half their text, keeps the tint
+  and drops the word marks.
 - Conflict card, Confluence row: under its name, faint, who changed the
   block since the last pull: one edit as "Jan Kowalski · v44 · 2026-12-03",
   several as the names and the span ("Anna Nowak, Jan Kowalski · v42–v44"),

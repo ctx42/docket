@@ -66,6 +66,106 @@ export function rowRuns(base: string | null, side: string): Run[] {
     return out;
 }
 
+/** Sentence is one sentence of a row; `changed` asks for a tint. */
+export interface Sentence {
+    runs: Run[];
+    changed: boolean;
+}
+
+/** SideRows holds the sentences of the Yours and Confluence rows. */
+export interface SideRows {
+    yours: Sentence[];
+    remote: Sentence[];
+}
+
+/**
+ * sideRows returns the Yours and Confluence rows of a card as sentences.
+ * Words are marked against `base`; without one, each side is marked against
+ * the other and nothing is struck. A changed sentence is flagged for a tint.
+ * A sentence that is more than half new, or, without a base, every changed
+ * sentence of two sides that share less than half their text, keeps the tint
+ * but loses its word marks.
+ */
+export function sideRows(
+    base: string | null,
+    local: string,
+    remote: string,
+): SideRows {
+    if (base !== null) {
+        return {
+            yours: sentences(rowRuns(base, local), false),
+            remote: sentences(rowRuns(base, remote), false),
+        };
+    }
+    const yours = own(rowRuns(remote, local));
+    const theirs = own(rowRuns(local, remote));
+    const far = share(yours, "same") < 0.5 || share(theirs, "same") < 0.5;
+    return { yours: sentences(yours, far), remote: sentences(theirs, far) };
+}
+
+// UX: never mark the words of a sentence that is mostly new; the marks then
+// cover nearly every word and hide nothing but the few that stayed. Tint it.
+
+/**
+ * sentences splits runs into sentences. A sentence ends after `.`, `!`, or
+ * `?` and the space after it, or at a line break; removed text belongs to the
+ * sentence it stands in. With `plain`, or when a sentence is more than half
+ * new, a changed sentence drops its word marks.
+ */
+function sentences(runs: Run[], plain: boolean): Sentence[] {
+    const out: Run[][] = [];
+    let cur: Run[] = [];
+    let end = true;
+    let prev = "";
+    for (const r of runs) {
+        for (const ch of r.text) {
+            const space = /\s/u.test(ch);
+            if (end && !space) {
+                if (cur.length > 0) out.push(cur);
+                cur = [];
+                end = false;
+            }
+            if (
+                r.kind !== "del" &&
+                space &&
+                (ch === "\n" || /[.!?]/u.test(prev))
+            ) {
+                end = true;
+            }
+            if (r.kind !== "del") prev = ch;
+            push(cur, r.kind, ch, r.style);
+        }
+    }
+    if (cur.length > 0) out.push(cur);
+    return out.map((s) => {
+        const changed = s.some((r) => r.kind !== "same");
+        if (!changed || (!plain && share(s, "add") <= 0.5)) {
+            return { runs: s, changed };
+        }
+        const flat: Run[] = [];
+        for (const r of own(s)) {
+            for (const ch of r.text) push(flat, "same", ch, r.style);
+        }
+        return { runs: flat, changed };
+    });
+}
+
+/** own drops the removed runs, leaving the text the side holds. */
+function own(runs: Run[]): Run[] {
+    return runs.filter((r) => r.kind !== "del");
+}
+
+/** share returns how much of the side's own text is of `kind`, 0 to 1. */
+function share(runs: Run[], kind: Run["kind"]): number {
+    let all = 0;
+    let of = 0;
+    for (const r of own(runs)) {
+        all += r.text.length;
+        if (r.kind === kind) of += r.text.length;
+    }
+    return all === 0 ? 0 : of / all;
+}
+
 /** shown reads inline Markdown into its visible text and styles. */
 function shown(md: string): Shown {
     let text = "";

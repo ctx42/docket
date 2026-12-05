@@ -6,6 +6,7 @@ import {
     compareURL,
     remoteNote,
     rowRuns,
+    sideRows,
 } from "../../src/render/conflict-text.ts";
 
 describe("rowRuns", () => {
@@ -76,6 +77,115 @@ describe("rowRuns", () => {
         const have = rowRuns(null, "a ** b [c");
 
         expect(have).toEqual([{ kind: "same", text: "a ** b [c", style: "" }]);
+    });
+});
+
+describe("sideRows", () => {
+    it("splits rows into sentences and flags the changed ones", () => {
+        const have = sideRows(
+            "Keep 8 days. Same scale. Faint labels.",
+            "Keep 7 days. Same scale. Faint labels.",
+            "Keep 8 days. Same scale. Bold labels.",
+        );
+
+        expect(have.yours).toEqual([
+            {
+                changed: true,
+                runs: [
+                    { kind: "same", text: "Keep ", style: "" },
+                    { kind: "del", text: "8", style: "" },
+                    { kind: "add", text: "7", style: "" },
+                    { kind: "same", text: " days. ", style: "" },
+                ],
+            },
+            {
+                changed: false,
+                runs: [{ kind: "same", text: "Same scale. ", style: "" }],
+            },
+            {
+                changed: false,
+                runs: [{ kind: "same", text: "Faint labels.", style: "" }],
+            },
+        ]);
+        expect(have.remote.map((s) => s.changed)).toEqual([false, false, true]);
+    });
+
+    it("tints a sentence that is mostly new without word marks", () => {
+        const have = sideRows(
+            "Keep it. Old words here.",
+            "Keep it. Brand new sentence with other words here.",
+            "Keep it. Old words here.",
+        );
+
+        expect(have.yours[1]).toEqual({
+            changed: true,
+            runs: [
+                {
+                    kind: "same",
+                    text: "Brand new sentence with other words here.",
+                    style: "",
+                },
+            ],
+        });
+    });
+
+    it("marks each side against the other without a base", () => {
+        const have = sideRows(
+            null,
+            "**ACT-1:** Show the [date](d.md) row.",
+            "**ACT-1:** Show the date row.",
+        );
+
+        expect(have.yours).toEqual([
+            {
+                changed: true,
+                runs: [
+                    { kind: "same", text: "ACT-1:", style: "b" },
+                    { kind: "same", text: " Show the ", style: "" },
+                    { kind: "add", text: "date", style: "l" },
+                    { kind: "same", text: " row.", style: "" },
+                ],
+            },
+        ]);
+        expect(have.remote).toEqual([
+            {
+                changed: true,
+                runs: [
+                    { kind: "same", text: "ACT-1:", style: "b" },
+                    { kind: "same", text: " Show the ", style: "" },
+                    { kind: "add", text: "date", style: "" },
+                    { kind: "same", text: " row.", style: "" },
+                ],
+            },
+        ]);
+    });
+
+    it("tints both sides only when they share little without a base", () => {
+        const have = sideRows(
+            null,
+            "**ACT-31:** The system MUST display a pinned element in a row.",
+            "**ACT-31:** Pins apply to all assets of one asset type for that user.",
+        );
+
+        for (const s of [...have.yours, ...have.remote]) {
+            expect(s.changed).toBe(true);
+            expect(s.runs.every((r) => r.kind === "same")).toBe(true);
+        }
+        expect(have.remote.flatMap((s) => s.runs.map((r) => r.text))).toEqual([
+            "ACT-31:",
+            " Pins apply to all assets of one asset type for that user.",
+        ]);
+    });
+
+    it("shows a removed side as struck text", () => {
+        const have = sideRows("Old text.", "", "New text.");
+
+        expect(have.yours).toEqual([
+            {
+                changed: true,
+                runs: [{ kind: "del", text: "Old text.", style: "" }],
+            },
+        ]);
     });
 });
 
