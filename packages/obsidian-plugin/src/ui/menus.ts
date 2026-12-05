@@ -75,8 +75,13 @@ export function openInConfluence(url: string): void {
 
 /** copyLink copies a URL to the clipboard, confirming with a notice. */
 export function copyLink(url: string): void {
-    navigator.clipboard.writeText(url).then(
-        () => new Notice("docket: Confluence link copied"),
+    copyText(url, "Confluence link");
+}
+
+/** copyText copies text to the clipboard, naming `what` in the notice. */
+export function copyText(text: string, what: string): void {
+    navigator.clipboard.writeText(text).then(
+        () => new Notice(`docket: ${what} copied`),
         (err: unknown) =>
             new Notice(
                 `docket: copy failed: ${err instanceof Error ? err.message : String(err)}`,

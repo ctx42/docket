@@ -939,6 +939,11 @@
     display: inline-flex;
     flex: 0 0 auto;
 }
+.docket-error .docket-run-acts {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--text-muted);
+}
 .docket-error-text {
     overflow-wrap: anywhere;
     user-select: text;
@@ -960,7 +965,11 @@
 .docket-section-head:hover .docket-run-acts,
 .docket-git-list-head:hover .docket-run-acts,
 .docket-run-folder > .tree-item-self:hover .docket-run-acts,
-.docket-run-folder > .tree-item-self:focus-within .docket-run-acts {
+.docket-run-folder > .tree-item-self:focus-within .docket-run-acts,
+.docket-run-entry:hover .docket-run-acts,
+.docket-run-entry:focus-within .docket-run-acts,
+.docket-error:hover .docket-run-acts,
+.docket-error:focus-within .docket-run-acts {
     visibility: visible;
 }
 .docket-run-folder > .tree-item-self {

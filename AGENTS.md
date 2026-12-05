@@ -153,6 +153,10 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   conflict or warning `alert-triangle` warning colour, failure red); the name
   without `.md` (`_index.md` takes its folder's name); a faint detail line;
   `vN` flair on the right; the full path as the tooltip.
+- Run note row copy: on hover, a `copy` icon left of the `vN` flair copies
+  the note's full path on disk, then its status, version, and message
+  (`failed: push: …`), for a bug report; the run's error banner has the
+  same icon for its text.
 - Expand all / collapse all: the `chevrons-up-down` / `chevrons-down-up`
   pair, shown only while a folder row (acts on its branch) or the Last run
   header (acts on the whole tree) is hovered; hidden with `visibility` so

@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { LogRow } from "../../src/ui/run-state.ts";
 import {
+    entryCopyText,
     entryLabel,
     moveDetail,
     type RunEntry,
@@ -29,6 +30,46 @@ function folderAt(root: RunFolder, ...names: string[]): RunFolder {
     }
     return f;
 }
+
+describe("entryCopyText", () => {
+    it("gives the path, status, and message of a refused note", () => {
+        const e: RunEntry = {
+            kind: "err",
+            name: "doc/a.md",
+            label: "a",
+            detail: "push: cannot insert block 6 (line 25)",
+            version: null,
+        };
+        const have = entryCopyText("/vault/conflu/doc/a.md", e);
+        const want =
+            "/vault/conflu/doc/a.md\n" +
+            "failed: push: cannot insert block 6 (line 25)";
+        expect(have).toBe(want);
+    });
+
+    it("adds the version and names each status in words", () => {
+        const e: RunEntry = {
+            kind: "warn",
+            name: "a.md",
+            label: "a",
+            detail: "kept local edits",
+            version: 7,
+        };
+        const have = entryCopyText("/v/a.md", e);
+        expect(have).toBe("/v/a.md\nwarning v7: kept local edits");
+    });
+
+    it("gives the status alone for a note without a message", () => {
+        const e: RunEntry = {
+            kind: "added",
+            name: "a.md",
+            label: "a",
+            detail: "",
+            version: 3,
+        };
+        expect(entryCopyText("/v/a.md", e)).toBe("/v/a.md\nadded v3");
+    });
+});
 
 describe("runEntry", () => {
     it("reads a pull line with its version", () => {

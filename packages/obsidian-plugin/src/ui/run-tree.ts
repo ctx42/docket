@@ -62,6 +62,29 @@ export const SMALL_RUN = 15;
 /** PROBLEM are the kinds that need the user, so their folders sort first and start open. */
 const PROBLEM: ReadonlySet<EntryKind> = new Set(["conflict", "warn", "err"]);
 
+/** STATUS_WORD names each entry kind in the text a row copies. */
+const STATUS_WORD: Record<EntryKind, string> = {
+    added: "added",
+    updated: "updated",
+    moved: "moved",
+    deleted: "deleted",
+    conflict: "conflict",
+    warn: "warning",
+    err: "failed",
+    unchanged: "unchanged",
+    skipped: "skipped",
+};
+
+/**
+ * entryCopyText is the plain text a run row copies for a bug report: the
+ * note's full path on one line, then its status, version, and message.
+ */
+export function entryCopyText(path: string, e: RunEntry): string {
+    const version = e.version === null ? "" : ` v${e.version}`;
+    const detail = e.detail === "" ? "" : `: ${e.detail}`;
+    return `${path}\n${STATUS_WORD[e.kind]}${version}${detail}`;
+}
+
 /** entryLabel names a note by its file name without `.md`; a directory page by its directory. */
 export function entryLabel(name: string): string {
     const parts = name.split("/");

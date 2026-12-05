@@ -6,13 +6,15 @@
 // linked to its file. DOM shell; the run model is run-state.ts, summary.ts and
 // run-tree.ts, the render decisions panel-model.ts.
 
-import { setIcon, TFile } from "obsidian";
+import { FileSystemAdapter, setIcon, TFile } from "obsidian";
 import type docketPlugin from "../main.ts";
 import { foldButtons } from "./fold-buttons.ts";
+import { copyText } from "./menus.ts";
 import { destOf, progressPercent } from "./panel-model.ts";
 import type { RunState } from "./run-state.ts";
 import {
     type EntryKind,
+    entryCopyText,
     type RunEntry,
     type RunFolder,
     RunFolds,
@@ -110,10 +112,9 @@ export class RunLog {
                 banner.createSpan({ cls: "docket-error-icon" }),
                 "alert-triangle",
             );
-            banner.createSpan({
-                cls: "docket-error-text",
-                text: run.errorText || "the run failed",
-            });
+            const text = run.errorText || "the run failed";
+            banner.createSpan({ cls: "docket-error-text", text });
+            copyButton(banner, "Copy the error", text);
         }
         const tree = runTree(run.rows);
         const small = tree.root.total <= SMALL_RUN;
@@ -202,10 +203,8 @@ export class RunLog {
 
     /** renderEntry draws one note: what happened, its detail and version, linked to the file. */
     private renderEntry(parent: HTMLElement, e: RunEntry): void {
-        const file =
-            e.kind === "deleted"
-                ? null
-                : this.noteAt(destOf(this.plugin.settings.syncRoot, e.name));
+        const path = destOf(this.plugin.settings.syncRoot, e.name);
+        const file = e.kind === "deleted" ? null : this.noteAt(path);
         const self = parent.createDiv({
             cls: `tree-item-self docket-run-entry is-${e.kind}`,
             attr: { "aria-label": e.name, "data-tooltip-position": "left" },
@@ -219,11 +218,12 @@ export class RunLog {
         if (e.detail !== "") {
             inner.createSpan({ cls: "docket-change-detail", text: e.detail });
         }
+        const end = self.createDiv({ cls: "docket-row-end" });
+        copyButton(end, "Copy path and status", () =>
+            entryCopyText(this.fullPath(path), e),
+        );
         if (e.version !== null) {
-            self.createDiv({ cls: "docket-row-end" }).createDiv({
-                cls: "tree-item-flair",
-                text: `v${e.version}`,
-            });
+            end.createDiv({ cls: "tree-item-flair", text: `v${e.version}` });
         }
         if (file === null) return;
         self.addClass("is-clickable");
@@ -232,9 +232,38 @@ export class RunLog {
         };
     }
 
+    /** fullPath turns a vault path into its path on disk, when the vault has one. */
+    private fullPath(path: string): string {
+        const adapter = this.plugin.app.vault.adapter;
+        if (!(adapter instanceof FileSystemAdapter)) return path;
+        return `${adapter.getBasePath().replace(/\/+$/, "")}/${path}`;
+    }
+
     /** noteAt resolves a vault path to its note, or null. */
     private noteAt(path: string): TFile | null {
         const file = this.plugin.app.vault.getAbstractFileByPath(path);
         return file instanceof TFile ? file : null;
     }
+}
+
+/**
+ * copyButton appends the hover icon that copies a row's text for a bug report;
+ * `text` is read on click. UX: CSS keeps it hidden until the row is hovered,
+ * with visibility so the row does not shift, and the click does not open the
+ * row's note.
+ */
+function copyButton(
+    parent: HTMLElement,
+    label: string,
+    text: string | (() => string),
+): void {
+    const btn = parent.createDiv({ cls: "docket-run-acts" }).createDiv({
+        cls: "clickable-icon docket-icon-btn",
+        attr: { "aria-label": label },
+    });
+    setIcon(btn, "copy");
+    btn.onclick = (e) => {
+        e.stopPropagation();
+        copyText(typeof text === "string" ? text : text(), "text");
+    };
 }
