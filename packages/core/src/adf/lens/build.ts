@@ -7,8 +7,9 @@
 // macro block round-trips here as a read-only code block), a pipe table, a bullet
 // or numbered list, a `> `-quoted panel/expand/blockquote, an added image, a
 // `---` thematic break (a horizontal rule), and the plain paragraph or heading
-// fallback. A block that cannot be rebuilt
-// losslessly — one nesting another structured block among them — is rejected
+// fallback. A list item may hold several paragraphs and nested lists. A block
+// that cannot be rebuilt losslessly — a list item holding a table, quote or
+// code block, or a container nesting any structured block — is rejected
 // rather than guessed, and the lens laws still gate whatever is built. Shares the
 // leaf/split helpers with `reconstruct.ts`.
 //
@@ -27,11 +28,11 @@ import {
     isThematicBreak,
     leadingHashes,
     orderedMarkerWidth,
+    segmentBody,
 } from "../parse/blocks.ts";
 import type { ParseCtx } from "../parse/inline.ts";
 import { spanMarker } from "../render/table.ts";
 import {
-    buildListItem,
     insertableAsLeaf,
     type NewImage,
     parseCodeFence,
@@ -39,8 +40,6 @@ import {
     parseUserTable,
     rebuildInline,
     rebuildLeaf,
-    splitBulletItems,
-    splitOrderedItems,
     splitQuotedParagraphs,
 } from "./reconstruct.ts";
 
@@ -274,61 +273,124 @@ function decodeScalar(raw: string): string {
 
 /**
  * buildBulletList constructs a bullet list from an inserted `- `-marked block, the
- * inverse of the bullet-list render: one single-paragraph item per marker (see
- * {@link buildListItem}).
+ * inverse of the bullet-list render: one item per marker (see
+ * {@link buildItem}).
  */
 function buildBulletList(text: string, pc: ParseCtx): Node {
-    checkListNesting(text, (ln) => ln.startsWith("- "));
-    const node: Node = { type: "bulletList", content: [] };
-    splitBulletItems(text).forEach((item, i) => {
-        node.content?.push(buildListItem(item, i, pc));
-    });
-    return node;
+    const bodies = splitItemBodies(text, (ln) => (ln.startsWith("- ") ? 2 : 0));
+    return { type: "bulletList", content: bodies.map((b) => buildItem(b, pc)) };
 }
 
 /**
  * buildOrderedList constructs a numbered list from an inserted `N. `-marked block,
- * the inverse of the ordered-list render: one single-paragraph item per marker.
- * The renderer regenerates the numbers from the start recorded in the `order`
- * attribute, so the items must be numbered sequentially; the attribute is set only
- * for a start past one, matching the render's default.
+ * the inverse of the ordered-list render: one item per marker (see
+ * {@link buildItem}). The renderer regenerates the numbers from the start
+ * recorded in the `order` attribute, so the items must be numbered
+ * sequentially; the attribute is set only for a start past one, matching the
+ * render's default.
  */
 function buildOrderedList(text: string, pc: ParseCtx): Node {
-    checkListNesting(text, (ln) => orderedMarkerWidth(ln) > 0);
     const start = listStartNumber(text);
     const node: Node = { type: "orderedList" };
     if (start !== 1) {
         node.attrs = { order: start };
     }
-    node.content = [];
-    splitOrderedItems(text).forEach((item, i) => {
-        node.content?.push(buildListItem(item, i, pc));
-    });
+    const bodies = splitItemBodies(text, orderedMarkerWidth);
+    node.content = bodies.map((b) => buildItem(b, pc));
     return node;
 }
 
 /**
- * checkListNesting rejects an inserted list block whose continuation line begins a
- * structured block of its own — a nested list, table, quote or code fence. Such a
- * line's indentation is exactly what the flat item split discards, so building it
- * would silently flatten the nesting; isItem recognizes the lines that start a new
- * item and are exempt.
+ * splitItemBodies splits an inserted list block into its item bodies. A line
+ * markerWidth gives a width to starts an item, its marker cut off; the lines
+ * after it continue the item and lose their common indentation, so a nested
+ * list keeps its own markers and deeper levels keep their relative indent.
  */
-function checkListNesting(text: string, isItem: (ln: string) => boolean): void {
+function splitItemBodies(
+    text: string,
+    markerWidth: (ln: string) => number,
+): string[] {
+    const items: string[][] = [];
     for (const ln of text.split("\n")) {
-        if (isItem(ln) || isBlankLine(ln)) {
+        const w = markerWidth(ln);
+        const cur = items[items.length - 1];
+        if (w > 0 || cur === undefined) {
+            items.push([ln.slice(w)]);
             continue;
         }
-        const trimmed = ln.replace(/^ +/, "");
-        if (
-            isListStart(trimmed) ||
-            trimmed.startsWith("|") ||
-            trimmed.startsWith("> ") ||
-            trimmed.startsWith("```")
-        ) {
+        cur.push(ln);
+    }
+    return items.map(([first = "", ...rest]) =>
+        [first, ...dedent(rest)].join("\n"),
+    );
+}
+
+/** dedent removes the indentation all non-blank lines share; blanks go empty. */
+function dedent(lines: string[]): string[] {
+    const filled = lines.filter((ln) => !isBlankLine(ln));
+    const pad = Math.min(
+        ...filled.map((ln) => ln.length - ln.replace(/^ +/, "").length),
+    );
+    return lines.map((ln) => (isBlankLine(ln) ? "" : ln.slice(pad)));
+}
+
+/**
+ * buildItem constructs a list item from its body, the inverse of the list-item
+ * render: blank-separated paragraphs and nested bullet or numbered lists, in
+ * order. The item must open with text, as the render puts the first paragraph
+ * on the marker line. Another structured block (a table, quote or code block)
+ * has no lossless place in a fresh item and is rejected.
+ */
+function buildItem(body: string, pc: ParseCtx): Node {
+    const blocks = itemBlocks(body);
+    const content = (blocks.length > 0 ? blocks : [""]).map((b): Node => {
+        const line = b.split("\n")[0] ?? "";
+        if (line.startsWith("- ")) {
+            return buildBulletList(b, pc);
+        }
+        if (orderedMarkerWidth(line) > 0) {
+            return buildOrderedList(b, pc);
+        }
+        if (line.startsWith("* ") || line.startsWith("+ ")) {
+            throw new Error('write bullet items with a "- " marker');
+        }
+        if (!insertableAsLeaf(b)) {
             throw new Error("a nested block cannot be inserted");
         }
+        const para: Node = { type: "paragraph" };
+        rebuildInline(para, b, pc);
+        return para;
+    });
+    if (content[0]?.type !== "paragraph") {
+        throw new Error("a list item must open with text");
     }
+    return { type: "listItem", content };
+}
+
+/**
+ * itemBlocks splits a list item's body into its blocks. A nested list or code
+ * fence may follow the item's text with no blank line, as Markdown allows, so
+ * a blank line is put before it; then the body splits as a note does (see
+ * {@link segmentBody}), keeping each nested list whole.
+ */
+function itemBlocks(body: string): string[] {
+    const lines: string[] = [];
+    let inText = false;
+    for (const ln of body.split("\n")) {
+        if (isBlankLine(ln)) {
+            inText = false;
+            lines.push(ln);
+            continue;
+        }
+        const opens = isListStart(ln) || isFenceLine(ln);
+        if (inText && opens) {
+            lines.push("");
+        }
+        const atStart = lines.length === 0 || isBlankLine(lines.at(-1) ?? "");
+        inText = atStart ? !opens : inText && !opens;
+        lines.push(ln);
+    }
+    return segmentBody(lines.join("\n")).map((b) => b.text);
 }
 
 /**

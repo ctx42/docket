@@ -118,6 +118,37 @@ describe("put insert round-trip (tabular)", () => {
             wantType: "table",
         },
         { name: "thematic break", body: "---", wantType: "rule" },
+        {
+            name: "bullet list with a nested bullet list",
+            body: "- one\n\n  - nested\n  - more\n- two",
+            wantType: "bulletList",
+        },
+        {
+            name: "nested list glued to its item text",
+            body: "- one:\n  - nested\n- two",
+            wantType: "bulletList",
+            want: "- one:\n\n  - nested\n- two",
+        },
+        {
+            name: "ordered list with a nested bullet list",
+            body: "1. one\n\n   - nested\n2. two",
+            wantType: "orderedList",
+        },
+        {
+            name: "bullet list nested two levels",
+            body: "- one\n\n  - two\n\n    - three",
+            wantType: "bulletList",
+        },
+        {
+            name: "list item with two paragraphs",
+            body: "- one\n\n  two\n- three",
+            wantType: "bulletList",
+        },
+        {
+            name: "list item with a nested list and a closing paragraph",
+            body: "- one:\n\n  - a\n  - b\n\n  after\n- two",
+            wantType: "bulletList",
+        },
         // A hard break renders as the segment's text followed by `\`, so the
         // space before the `\` is a trailing space on the ADF text node. The
         // render drops it, and PutGet must not refuse the insert for that.
@@ -221,6 +252,21 @@ describe("put insertBulletList", () => {
             "one",
         );
         expect(node?.content?.[1]?.type).toBe("listItem");
+    });
+});
+
+describe("put insertNestedList", () => {
+    it("nests the sub-list in its item after the item's text", () => {
+        const out = insert("- one:\n  - a\n  - b\n\n  after\n- two");
+        const item = out.doc.content?.[0]?.content?.[0];
+        const have = (item?.content ?? []).map((n) => n.type);
+        expect(have).toEqual(["paragraph", "bulletList", "paragraph"]);
+        const sub = (item?.content?.[1]?.content ?? []).map(
+            (li) => li.content?.[0]?.content?.[0]?.text,
+        );
+        expect(sub).toEqual(["a", "b"]);
+        expect(item?.content?.[2]?.content?.[0]?.text).toBe("after");
+        expect(out.doc.content?.[0]?.content?.length).toBe(2);
     });
 });
 
@@ -383,19 +429,19 @@ describe("put insert rejects (tabular)", () => {
             want: 'write bullet items with a "- " marker',
         },
         {
-            name: "nested list in a bullet list",
-            body: "- one\n  - nested",
+            name: "code block in a bullet list",
+            body: "- one\n\n  ```\n  x\n  ```",
             want: "a nested block cannot be inserted",
         },
         {
-            name: "nested list in an ordered list",
-            body: "1. one\n   - nested",
+            name: "quote in an ordered list",
+            body: "1. one\n\n   > quoted",
             want: "a nested block cannot be inserted",
         },
         {
-            name: "multi-paragraph list item",
-            body: "- one\n\n  two",
-            want: "only single-paragraph",
+            name: "list item opening with a nested list",
+            body: "- - nested",
+            want: "a list item must open with text",
         },
         {
             name: "non-sequential ordered list",
