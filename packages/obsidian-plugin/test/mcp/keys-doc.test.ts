@@ -48,7 +48,7 @@ describe("withKeysSection", () => {
             expect(KEYS_SECTION).toContain(`\`${key}\``);
         }
         expect(KEYS_SECTION).not.toMatch(/`(kb|srd-standard|srd-work)`/);
-        expect(KEYS_SECTION).not.toMatch(/infraport|conflu/i);
+        expect(KEYS_SECTION).not.toMatch(/acme|conflu/i);
     });
 
     it("is prose, with no table", () => {

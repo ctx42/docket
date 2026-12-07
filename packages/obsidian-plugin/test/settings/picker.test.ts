@@ -547,7 +547,7 @@ describe("folderRows", () => {
         "conflu/srd/int1",
         "conflu/srd/int2",
         "conflu/doc",
-        "conflu/doc/infraport",
+        "conflu/doc/acme",
         "conflu/_docket-media",
     ];
     /** shape renders rows as indented names, `+`/`-` marking closed/open parents. */
@@ -588,7 +588,7 @@ describe("folderRows", () => {
         expect(shape(have)).toEqual([
             "-(top)",
             "  -doc",
-            "     infraport",
+            "     acme",
             "  +srd",
         ]);
     });
