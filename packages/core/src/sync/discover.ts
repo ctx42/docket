@@ -190,42 +190,120 @@ export async function discoverSpace(
     return walk.walkRoot(space.homepageId, root);
 }
 
+/** Claim is one config entry's hold on a page or a destination. */
+interface Claim {
+    dest: string;
+    /** The Confluence page id, or undefined for an unrecognized page source. */
+    id: string | undefined;
+    /** The entry, as an error names it: `folder "docs"`. */
+    entry: string;
+    /** The path a walk gave the page inside its entry, or `""`. */
+    as: string;
+}
+
 /**
- * collides throws on the first cross-entry collision among the configured pages
- * and the discovered pages: two entries resolving to the same destination, or one
- * Confluence page id claimed by two entries. A configured page whose source is not
- * a page URL contributes no id, so it takes part only in the destination check.
+ * collides throws when two entries claim the same destination or the same
+ * Confluence page, naming every such clash and the entries behind it, so one run
+ * shows all there is to fix. A configured page whose source is not a page URL
+ * contributes no id, so it takes part only in the destination check. Pages that
+ * the same folders and spaces share are summed up in one line.
  */
 export function collides(config: Config, discovered: DiscoveredPage[]): void {
-    const rel = (d: string): string => pageName(config.syncRoot, d);
-    const seenDest = new Set<string>();
-    const seenID = new Map<string, string>();
-    const claimID = (id: string, dest: string): void => {
-        const prev = seenID.get(id);
-        if (prev !== undefined) {
-            throw new Error(
-                `page ${id} is claimed by more than one entry: ` +
-                    `"${rel(prev)}" and "${rel(dest)}"`,
-            );
-        }
-        seenID.set(id, dest);
-    };
-    for (const [dest, src] of Object.entries(config.pages)) {
-        seenDest.add(dest);
-        const id = tryPageID(src);
-        if (id !== undefined) {
-            claimID(id, dest);
+    const claims = [
+        ...Object.entries(config.pages).map(
+            ([dest, src]): Claim => ({
+                dest,
+                id: tryPageID(src),
+                entry: `page "${pageName(config.syncRoot, dest)}"`,
+                as: "",
+            }),
+        ),
+        ...discovered.map((p) => walkClaim(config, p)),
+    ];
+    const byID = new Map<string, Claim[]>();
+    const byDest = new Map<string, Claim[]>();
+    for (const c of claims) {
+        if (c.id !== undefined) push(byID, c.id, c);
+        push(byDest, c.dest, c);
+    }
+
+    const lines: string[] = [];
+    const shared = new Map<string, string[]>();
+    for (const [id, group] of byID) {
+        if (group.length < 2) continue;
+        const line = `page ${id} is claimed by more than one entry: ${named(group)}`;
+        if (group.every((c) => c.as !== "")) {
+            push(shared, group.map((c) => c.entry).join(" and "), line);
+        } else {
+            lines.push(line);
         }
     }
-    for (const p of discovered) {
-        if (seenDest.has(p.dest)) {
-            throw new Error(
-                `destination "${rel(p.dest)}" is claimed by more than one entry`,
-            );
-        }
-        seenDest.add(p.dest);
-        claimID(p.id, p.dest);
+    for (const [entries, group] of shared) {
+        lines.push(
+            group.length === 1
+                ? (group[0] ?? "")
+                : `${group.length} pages are claimed by more than one entry: ${entries}`,
+        );
     }
+    for (const [dest, group] of byDest) {
+        // One page claimed twice at one path is already reported by its id.
+        const ids = new Set(group.map((c) => c.id));
+        if (group.length < 2 || (ids.size === 1 && !ids.has(undefined))) {
+            continue;
+        }
+        const rel = pageName(config.syncRoot, dest);
+        lines.push(
+            `destination "${rel}" is claimed by more than one entry: ` +
+                named(group),
+        );
+    }
+    if (lines.length === 0) return;
+    if (lines.length === 1) throw new Error(lines[0]);
+    throw new Error(
+        [
+            `${lines.length} duplicates in the synced locations; ` +
+                "keep one entry for each:",
+            ...lines.map((l) => `- ${l}`),
+        ].join("\n"),
+    );
+}
+
+/**
+ * walkClaim is a discovered page's claim. Config roots never nest, so the one
+ * root its destination lies under is the entry whose walk placed it.
+ */
+function walkClaim(config: Config, p: DiscoveredPage): Claim {
+    for (const [kind, roots] of [
+        ["folder", config.folders],
+        ["space", config.spaces],
+    ] as const) {
+        for (const root of Object.keys(roots)) {
+            if (p.dest.startsWith(`${root}/`)) {
+                return {
+                    dest: p.dest,
+                    id: p.id,
+                    entry: `${kind} "${pageName(config.syncRoot, root)}"`,
+                    as: pageName(root, p.dest),
+                };
+            }
+        }
+    }
+    const rel = pageName(config.syncRoot, p.dest);
+    return { dest: p.dest, id: p.id, entry: `"${rel}"`, as: "" };
+}
+
+/** named lists the entries behind a clash: `page "a.md" and folder "d" (as "a.md")`. */
+function named(group: Claim[]): string {
+    return group
+        .map((c) => (c.as === "" ? c.entry : `${c.entry} (as "${c.as}")`))
+        .join(" and ");
+}
+
+/** push appends v to the list m holds under key. */
+function push<T>(m: Map<string, T[]>, key: string, v: T): void {
+    const list = m.get(key);
+    if (list === undefined) m.set(key, [v]);
+    else list.push(v);
 }
 
 /**

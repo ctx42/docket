@@ -395,4 +395,90 @@ describe("collides", () => {
             collides(cfg, [disc({ dest: "/vault/b.md", id: "1" })]),
         ).toThrow("page 1 is claimed by more than one entry");
     });
+
+    /** clash returns the message collides throws. */
+    const clash = (cfg: Config, pages: DiscoveredPage[]): string => {
+        try {
+            collides(cfg, pages);
+        } catch (err) {
+            return err instanceof Error ? err.message : String(err);
+        }
+        throw new Error("no collision");
+    };
+
+    it("names the entry behind each claim", () => {
+        const cfg = config({
+            pages: { "a.md": "/wiki/spaces/X/pages/1/A" },
+            folders: { lora: "/wiki/spaces/X/folder/100" },
+        });
+
+        const have = clash(cfg, [disc({ dest: "/vault/lora/sub/t.md" })]);
+
+        expect(have).toBe(
+            "page 1 is claimed by more than one entry: " +
+                'page "a.md" and folder "lora" (as "sub/t.md")',
+        );
+    });
+
+    it("reports every duplicate, not only the first", () => {
+        const cfg = config({
+            pages: {
+                "a.md": "/wiki/spaces/X/pages/1/A",
+                "b.md": "/wiki/spaces/X/pages/2/B",
+                "kb/c.md": "/wiki/spaces/X/pages/3/C",
+            },
+            folders: { lora: "/wiki/spaces/X/folder/100" },
+            spaces: { kb: "/wiki/spaces/KB/overview" },
+        });
+
+        const have = clash(cfg, [
+            disc({ dest: "/vault/lora/a.md", id: "1" }),
+            disc({ dest: "/vault/lora/b.md", id: "2" }),
+            disc({ dest: "/vault/kb/c.md", id: "9" }),
+        ]);
+
+        expect(have.split("\n")).toEqual([
+            "3 duplicates in the synced locations; keep one entry for each:",
+            "- page 1 is claimed by more than one entry: " +
+                'page "a.md" and folder "lora" (as "a.md")',
+            "- page 2 is claimed by more than one entry: " +
+                'page "b.md" and folder "lora" (as "b.md")',
+            '- destination "kb/c.md" is claimed by more than one entry: ' +
+                'page "kb/c.md" and space "kb" (as "c.md")',
+        ]);
+    });
+
+    it("lists one page at one destination once", () => {
+        const cfg = config({
+            pages: { "lora/a.md": "/wiki/spaces/X/pages/1/A" },
+            folders: { lora: "/wiki/spaces/X/folder/100" },
+        });
+
+        const have = clash(cfg, [disc({ dest: "/vault/lora/a.md" })]);
+
+        expect(have).toBe(
+            "page 1 is claimed by more than one entry: " +
+                'page "lora/a.md" and folder "lora" (as "a.md")',
+        );
+    });
+
+    it("sums up two walks that share many pages in one line", () => {
+        const cfg = config({
+            folders: { lora: "/wiki/spaces/X/folder/100" },
+            spaces: { kb: "/wiki/spaces/X/overview" },
+        });
+
+        const have = clash(
+            cfg,
+            ["1", "2", "3"].flatMap((id) => [
+                disc({ dest: `/vault/lora/${id}.md`, id }),
+                disc({ dest: `/vault/kb/lora/${id}.md`, id }),
+            ]),
+        );
+
+        expect(have).toBe(
+            "3 pages are claimed by more than one entry: " +
+                'folder "lora" and space "kb"',
+        );
+    });
 });

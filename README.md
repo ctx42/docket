@@ -437,7 +437,8 @@ The config file (YAML) holds only what to sync:
 
 ² `pages`, `folders`, and `spaces` are each optional, but configure at least
 one — a config with none has nothing to sync. No single page may be claimed by
-more than one entry.
+more than one entry: a pull stops before it writes anything and lists every
+duplicate with the entries behind it.
 
 Under the sync root, `docket` manages three reserved locations:
 

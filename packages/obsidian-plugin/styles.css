@@ -946,6 +946,7 @@
 }
 .docket-error-text {
     overflow-wrap: anywhere;
+    white-space: pre-line;
     user-select: text;
 }
 /* Last run tree and the Git tab's change tree: entries under their folders,
