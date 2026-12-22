@@ -168,6 +168,11 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   hover expand/collapse pair, a count flair), sub-folders before files.
   Each folder row has a checkbox that ticks or unticks every change under
   it, showing a dash when only some are ticked.
+- Server features settings: a field is saved when you leave it or press
+  Enter, with no Save button; clearing it removes the key; a value the server
+  would refuse stays in the field with "Not saved: …" under it. Detect sits
+  at the heading and lists "current → found" per key in a box, written only on
+  Apply.
 - Conflict card: in Live Preview each conflict block a pull left in a note
   shows as a card in place of its markers; Source mode keeps the markers.
   Header: `alert-triangle`, "Conflict N of M", faint "<id> · changed on

@@ -637,6 +637,28 @@
     font-size: var(--font-ui-small);
 }
 
+/* Settings: what Detect found for the server features. */
+.docket-proposal {
+    margin: var(--size-4-2) 0;
+    padding: var(--size-4-3);
+    border: var(--border-width) solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+}
+.docket-proposal-title {
+    margin-bottom: var(--size-4-2);
+}
+.docket-proposal-list {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--size-2-2) var(--size-4-4);
+    overflow-wrap: anywhere;
+    font-size: var(--font-ui-small);
+}
+.docket-proposal .setting-item {
+    padding-bottom: 0;
+    border: none;
+}
+
 /* Hide docket's bookkeeping properties in the Properties view. */
 .docket-hide-props .metadata-property[data-property-key^="docket_"] {
     display: none;

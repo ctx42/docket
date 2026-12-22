@@ -129,14 +129,35 @@ export function setKeyLines(
     if (at < 0) {
         lines.push(...set);
     } else {
-        let end = at + 1;
-        while (end < lines.length && /^[\s-]/.test(lines[end] as string)) end++;
-        lines.splice(at, end - at, ...set);
+        lines.splice(at, keyEnd(lines, at) - at, ...set);
     }
     const start = m[0].indexOf(front);
     return (
         text.slice(0, start) + lines.join(nl) + text.slice(start + front.length)
     );
+}
+
+/**
+ * removeKeyLines returns a project-config.md `text` without `key`'s lines,
+ * or `text` itself when the key is unset; every other byte is kept.
+ */
+export function removeKeyLines(text: string, key: string): string {
+    const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+    if (m === null) return text;
+    // Each line keeps its end, so CRLF survives the cut.
+    const lines = text.slice(0, m[0].length).split(/(?<=\n)/);
+    const at = lines.findIndex((l) => l.startsWith(`${key}:`));
+    if (at < 0) return text;
+    lines.splice(at, keyEnd(lines, at) - at);
+    return lines.join("") + text.slice(m[0].length);
+}
+
+/** keyEnd returns the index after the last line of the key at `at`. */
+function keyEnd(lines: readonly string[], at: number): number {
+    let end = at + 1;
+    while (end < lines.length && /^(?:\s|-(?!--))/.test(lines[end] as string))
+        end++;
+    return end;
 }
 
 /**

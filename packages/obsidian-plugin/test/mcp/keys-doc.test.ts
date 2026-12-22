@@ -87,4 +87,11 @@ describe("withKeysSection", () => {
 
         expect(text).toContain("the plugin restarts the doc server");
     });
+
+    it("says how the settings write the feature keys", () => {
+        const text = KEYS_SECTION.replace(/\s+/g, " ");
+
+        expect(text).toContain("saves each field when you leave it");
+        expect(text).toContain("Detect proposes values from the vault's files");
+    });
 });

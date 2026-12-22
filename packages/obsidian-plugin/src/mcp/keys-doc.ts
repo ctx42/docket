@@ -18,9 +18,10 @@ server, when it runs, as soon as one of them changes. Every path is relative
 to the vault root. An absolute path, or one that leads out of the vault
 (\`../\`), stops the server from starting.
 
-In docket's settings, "Server features" fills \`initiatives\`, \`glossary\`,
-\`gaps\`, and \`precedence\` from the vault's files (Detect) and writes them on
-Save. You can also edit them here by hand.
+In docket's settings, "Server features" edits \`initiatives\`, \`glossary\`,
+\`gaps\`, and \`precedence\`. It saves each field when you leave it, and clearing
+a field removes its key. Detect proposes values from the vault's files and
+writes them when you choose Apply. You can also edit the keys here by hand.
 
 ### \`mcp-server\`
 
