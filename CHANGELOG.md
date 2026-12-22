@@ -1,0 +1,141 @@
+## v0.2.0 (Tue, 22 Dec 2026 16:22:04 UTC)
+- Initial commit.
+- chore: scaffold project.
+- feat(signs): mark the edited words in the change popup.
+- fix(push): let created pages inherit their parent's permissions.
+- fix(push): record a created page the way a pull does.
+- docs: describe push's choice list for new notes.
+- feat: add publish to lift an author-only restriction.
+- feat(git): record each commit's path in a file's history.
+- feat(git): read a file's text at a commit.
+- refactor(plugin): own the change bars' base in one model.
+- feat(signs): compare the change bars against a picked commit.
+- feat(history): pick a commit to compare the note with.
+- fix(signs): let the pointer reach the change popup.
+- fix(pull): stop logging pages that have no comments.
+- fix(plugin): send a non-browser User-Agent to Confluence.
+- fix(plugin): retry requests aborted by a network change.
+- fix(render): escape a `<` that would open an HTML tag.
+- ci: set C42_CC_RUN_ID in the workflow environment.
+- fix(parse): close an em run on `***`.
+- feat(sync): download untyped mediaInline attachments.
+- feat(render): render inline attachments as wiki links.
+- docs(agents): add gotchas for live tests, config keys, Obsidian 1.12.
+- feat(core): add sync folder helpers.
+- feat(cli)!: refuse page writes in a vault without a sync folder.
+- feat(git): ignore .obsidian except docket's data.json by default.
+- feat(git): root a repository in a vault folder.
+- feat(git): pull and push the current branch.
+- feat(mcp): write a starter config for the doc server.
+- feat(plugin)!: refuse sync runs without a sync folder.
+- feat(plugin): keep synced pages in their own git repository.
+- feat(plugin): add Pull and Push to the Git tab.
+- test: use placeholder space keys and page ids.
+- fix(docserver): close stuck connections on shutdown under Bun.
+- chore(dev): run the IDE test config under Bun.
+- test(docserver): send unclean paths as raw request bytes.
+- refactor(plugin): export the page slug reader as slugTitle.
+- feat(plugin): show Confluence locations as a tree of titles.
+- feat(plugin): choose a folder for picker additions.
+- feat(core): add knowledge bases to the plugin settings.
+- feat(core): list, clone, and pull knowledge base repositories.
+- feat(plugin): fit the Sources section to a narrow settings window.
+- feat(plugin): add git and local knowledge bases in settings.
+- fix(plugin): write .mcp.json when it does not register the port.
+- fix(plugin): add a knowledge base to sources without a rewrite.
+- fix(plugin): give the settings cards their own class names.
+- feat(plugin)!: read the MCP config only at the vault root.
+- feat(plugin): restart the server when its config keys change.
+- feat(plugin): set the doc server's feature keys in settings.
+- feat(plugin): document the plugin's keys in the config body.
+- feat(plugin): draw the plugin icon as a bracketed page.
+- docs(plugin): explain the doc server keys in prose.
+- chore(idea): set the package in the go-test-all run config.
+- feat(dev): add a script to rebuild and reload the plugin.
+- fix(dev): rescan plugin folders before the reload.
+- feat(plugin): add moving synced pages into a sync folder.
+- feat(plugin): offer to move pages when no sync folder is set.
+- ci(plugin): publish the plugin as a release on a version tag.
+- docs(readme): install the plugin through BRAT.
+- feat(plugin): warn when Lean Terminal is not ready.
+- feat(plugin)!: import and export the config anywhere.
+- feat(core): name the line a refused push block is on.
+- feat(core): change a panel type through its [!TYPE] tag.
+- feat(core): insert a ****cell**** as a bold table header cell.
+- fix(core): drop stray spaces from rendered Markdown.
+- test(docserver): give the REST golden sessions a 30 s limit.
+- feat(core): name the checked-out branch of a repository.
+- feat(plugin): keep the branch with each repository's state.
+- feat(plugin): give each git knowledge base its own repository.
+- fix(core): page a followed file's history correctly.
+- test(core): give the lens round-trip property a 30 s floor.
+- perf(docserver): speed up the request body scan and UTF-8 coding.
+- perf(docserver): speed up the English analyzer.
+- feat(core): report clone progress and let a clone be cancelled.
+- feat(core): probe a knowledge base's access, pin it, and propose.
+- feat: mark the files a pull left in conflict as resolved.
+- feat: keep a knowledge base's pin in the shared config.
+- feat(plugin): show each git knowledge base's state and role.
+- fix(core): read Bitbucket's refusal as read access.
+- refactor(core): drop pullFastForward.
+- test(plugin): check a read-only knowledge base against real git.
+- feat(core): show comment authors by name.
+- fix(core): keep sibling reply callouts apart.
+- feat(core): reply to a comment from a note.
+- feat(plugin): reply to Confluence comments from Obsidian.
+- fix(core): push edits to spaces inside a line.
+- feat(core): keep reply drafts in a note for the next push.
+- feat(cli): ask which reply drafts a push sends.
+- feat(plugin): save a reply as a draft and send it on push.
+- fix(docserver): stop reading the srd-standard key.
+- docs(plugin): say who writes each project-config key.
+- feat(docserver): filter gaps by document id.
+- feat(docserver): filter search and list_docs by folder.
+- fix(docserver): stop reading the kb key.
+- docs(docserver): say the MCP tool definitions are edited by hand.
+- feat(docserver): add document fields to list_docs.
+- feat(docserver): add ask names to a gap without resending the list.
+- feat(docserver): return one section from get_doc.
+- feat(docserver): check stored references against the corpus.
+- feat(docserver): report how current the search index is.
+- feat(docserver): report notes against their Confluence pages.
+- feat(plugin): answer the doc server's page status from push preflight.
+- docs: describe how the doc server indexes and ranks documents.
+- docs(readme): list the doc server packages.
+- feat(plugin): show the last run as a folder tree.
+- refactor(plugin): drop the unused `rowName` and `logLink`.
+- docs(agents): record the plugin last run list design.
+- feat(plugin): share the vault and Confluence commit messages.
+- feat(plugin): start last run folders closed unless they hold a problem.
+- docs(agents): record that last run folders start closed.
+- feat(docserver): add the lint_srd MCP tool.
+- feat(plugin): suggest a commit message in the Git tab.
+- fix(plugin): diff change bars line by line.
+- test(core): cover whitespace fixes through pull, push, and pull.
+- feat(plugin): add a command to redraw the current tab.
+- refactor(plugin): share the folder tree fold helpers.
+- feat(plugin): show the Git tab changes as a folder tree.
+- docs(agents): record the Git tab change tree design.
+- feat(cli): refuse a status path with no managed note.
+- feat(plugin): add a create action for a new note.
+- feat(core): create a page with images in two steps.
+- feat(core): show a pushed image at text width.
+- feat(core): push an edited image as a new attachment version.
+- feat(core): mark conflicts diff3-style, pair paragraphs by words.
+- feat(core): parse and resolve conflict blocks in a note.
+- feat(plugin): show conflict blocks as cards.
+- feat: name who changed a conflict block on Confluence.
+- fix(plugin): keep conflict links with parentheses in the target whole.
+- feat(plugin): tint changed sentences in conflict cards.
+- fix(core): split an image embed from text glued to it.
+- feat(core): create lists holding nested lists and paragraphs.
+- feat(plugin): copy a Last run row's path and status.
+- ci: run the checks on pushes to master, not main.
+- test(plugin): use a placeholder folder name in two tests.
+- chore: remove files left from the Go version.
+- fix(core): report every duplicate sync entry at once.
+- feat(plugin): refuse duplicate locations in the location picker.
+- feat(plugin): save the server feature settings on edit.
+- feat(plugin): copy a refused note's path and reason.
+- fix(core): push code edits inside quotes, panels, and expands.
+
