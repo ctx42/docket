@@ -1159,6 +1159,12 @@ label.docket-review-row:hover {
 div.docket-review-row .docket-review-main {
     user-select: text;
 }
+/* The copy icon of a locked row always shows: the dialog has few such rows. */
+.docket-review-row .docket-run-acts {
+    flex: 0 0 auto;
+    visibility: visible;
+    color: var(--text-muted);
+}
 .docket-review-name {
     overflow-wrap: anywhere;
 }

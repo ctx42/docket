@@ -7,10 +7,12 @@
 
 import { type PreflightEntry, replyLabel } from "@docket/core";
 import { type App, DropdownComponent, Modal, Setting } from "obsidian";
+import { copyButton, fullPath } from "./copy-button.ts";
 import {
     type NewChoice,
     type ReviewRow,
     reviewCommit,
+    reviewCopyText,
     reviewHold,
     reviewModel,
 } from "./review.ts";
@@ -140,6 +142,11 @@ class PushReviewModal extends Modal {
                 cls: "docket-review-note",
                 text: `Resolves comment ${c}`,
             });
+        }
+        if (r.control === "locked") {
+            copyButton(row, "Copy path and reason", () =>
+                reviewCopyText(fullPath(this.app, e.dest), e),
+            );
         }
         this.replies(list, r);
         if (r.control === "new") {

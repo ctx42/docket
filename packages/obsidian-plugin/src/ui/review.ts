@@ -106,6 +106,15 @@ export function reviewModel(
 }
 
 /**
+ * reviewCopyText is the plain text a locked review row copies for a bug
+ * report: the note's full `path` on one line, then why it cannot be pushed.
+ */
+export function reviewCopyText(path: string, e: PreflightEntry): string {
+    const word = e.cls === "refused" ? "refused" : "not checked";
+    return `${path}\npush ${word}: ${e.reason}`;
+}
+
+/**
  * reviewHold is the drafts a push keeps back, by note dest: the ones the user
  * unticked (`unticked`) and every draft that cannot be sent. Notes holding
  * nothing are left out.

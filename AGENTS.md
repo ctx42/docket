@@ -157,6 +157,9 @@ locations: `_assets/` (shared images), `.adf_cache/` (cached `.vN.json` ADF +
   the note's full path on disk, then its status, version, and message
   (`failed: push: …`), for a bug report; the run's error banner has the
   same icon for its text.
+- Push review copy: a refused or unchecked row of the "Push to Confluence"
+  window ends with the same `copy` icon, always shown; it copies the full
+  path on disk, then `push refused: …`.
 - Expand all / collapse all: the `chevrons-up-down` / `chevrons-down-up`
   pair, shown only while a folder row (acts on its branch) or the Last run
   header (acts on the whole tree) is hovered; hidden with `visibility` so

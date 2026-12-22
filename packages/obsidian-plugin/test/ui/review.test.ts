@@ -7,6 +7,7 @@ import {
     changeGroups,
     type NewChoice,
     reviewCommit,
+    reviewCopyText,
     reviewHold,
     reviewModel,
     statusSections,
@@ -73,6 +74,27 @@ describe("reviewModel", () => {
             ["new.md", "create"],
             ["other.md", "later"],
         ]);
+    });
+});
+
+describe("reviewCopyText", () => {
+    it("gives the path and the reason of a refused note", () => {
+        const have = reviewCopyText(
+            "/vault/conflu/doc/a.md",
+            entry("doc/a.md", "refused", "cannot add a paragraph (line 27)"),
+        );
+        const want =
+            "/vault/conflu/doc/a.md\n" +
+            "push refused: cannot add a paragraph (line 27)";
+        expect(have).toBe(want);
+    });
+
+    it("says when the note could not be checked", () => {
+        const have = reviewCopyText(
+            "/vault/odd.md",
+            entry("odd.md", "skip", "no page id"),
+        );
+        expect(have).toBe("/vault/odd.md\npush not checked: no page id");
     });
 });
 
