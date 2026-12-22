@@ -579,6 +579,14 @@ class PickerModal extends Modal {
         this.folder = draftFolder(this.draft) ?? dir.trim();
     }
 
+    /** reviewed checks the draft against the settings and every node loaded. */
+    private reviewed(): Review {
+        const loaded = [...this.children.values()].flatMap((c) =>
+            "nodes" in c ? c.nodes : [],
+        );
+        return review(this.settings, this.draft, this.token, loaded);
+    }
+
     /** showReview draws the review step: one row per change, then Save. */
     private showReview(): void {
         this.setTitle("Review changes");
@@ -590,7 +598,7 @@ class PickerModal extends Modal {
         let saveBtn: HTMLButtonElement | null = null;
 
         const refresh = (): Review => {
-            const r = review(this.settings, this.draft, this.token);
+            const r = this.reviewed();
             for (const row of r.rows) errors.get(row.key)?.setText(row.error);
             banner.empty();
             banner.toggleClass("is-visible", r.configError !== "");
@@ -605,7 +613,7 @@ class PickerModal extends Modal {
             return r;
         };
 
-        for (const row of review(this.settings, this.draft, this.token).rows) {
+        for (const row of this.reviewed().rows) {
             const item = new Setting(list);
             item.settingEl.addClass("docket-location");
             const icon = item.nameEl.createSpan({

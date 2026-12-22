@@ -58,6 +58,8 @@ export interface TreeNode {
     src: string;
     /** The synced root this node falls under, or null. */
     cover: Cover | null;
+    /** The node whose sync would pull this one too, or null. */
+    parent: TreeNode | null;
     /** The space, for a space node. */
     space?: Space;
 }
@@ -117,6 +119,7 @@ export function spaceNode(space: Space): TreeNode {
         spaceKey: space.key,
         src: sourceOf("space", space.key, space.key),
         cover: null,
+        parent: null,
         space,
     };
 }
@@ -144,11 +147,27 @@ function idOf(l: Location): string {
 }
 
 /**
- * childNodes builds a node's children from a listing, deriving what covers
- * each: a synced space covers its homepage's subtree, a synced folder its
- * pages and sub-folders, and a page passes on only a space's (deep) cover.
- * `beside` lists a space's root pages outside its homepage, which nothing
- * covers.
+ * coversUnder lists the synced locations in `s` whose walk pulls the children
+ * of `parent`, outermost first: a synced space covers its homepage's subtree, a
+ * synced folder its pages and sub-folders, but not a page's children.
+ */
+function coversUnder(s: docketSettings, parent: TreeNode | null): Location[] {
+    const out: Location[] = [];
+    let foldersOnly = true;
+    for (let p = parent; p !== null; p = p.parent) {
+        if (p.kind === "page") foldersOnly = false;
+        if (p.kind === "space" || (p.kind === "folder" && foldersOnly)) {
+            const own = syncedAs(s, p);
+            if (own !== null) out.unshift(own);
+        }
+    }
+    return out;
+}
+
+/**
+ * childNodes builds a node's children from a listing, each with what covers it
+ * (see {@link coversUnder}). `beside` lists a space's root pages outside its
+ * homepage, which nothing covers.
  */
 export function childNodes(
     s: docketSettings,
@@ -156,18 +175,16 @@ export function childNodes(
     kids: ChildNode[],
     beside: ChildNode[] = [],
 ): TreeNode[] {
-    const own = syncedAs(s, parent);
-    let cover: Cover | null;
-    if (parent.kind === "space") {
-        cover = own === null ? null : { dest: own.dest, deep: true };
-    } else if (parent.kind === "folder") {
-        cover =
-            parent.cover ??
-            (own === null ? null : { dest: own.dest, deep: false });
-    } else {
-        cover = parent.cover?.deep === true ? parent.cover : null;
-    }
-    const make = (kid: ChildNode, c: Cover | null): TreeNode => {
+    const [outer] = coversUnder(s, parent);
+    const cover: Cover | null =
+        outer === undefined
+            ? null
+            : { dest: outer.dest, deep: outer.kind === "space" };
+    const make = (
+        kid: ChildNode,
+        c: Cover | null,
+        p: TreeNode | null,
+    ): TreeNode => {
         const kind: LocationKind = kid.type === "folder" ? "folder" : "page";
         return {
             key: `${kind}:${kid.id}`,
@@ -177,11 +194,12 @@ export function childNodes(
             spaceKey: parent.spaceKey,
             src: sourceOf(kind, parent.spaceKey, kid.id),
             cover: c,
+            parent: p,
         };
     };
     return [
-        ...kids.map((k) => make(k, cover)),
-        ...beside.map((k) => make(k, null)),
+        ...kids.map((k) => make(k, cover, parent)),
+        ...beside.map((k) => make(k, null, null)),
     ];
 }
 
@@ -483,9 +501,17 @@ export function canSave(r: Review): boolean {
 /**
  * review applies the draft to `s` — removals first, then renames, then
  * additions in tick order — checking each rename and addition against
- * everything before it, then the whole result as the config loader would.
+ * everything before it, then the whole result as the config loader would. An
+ * addition that would sync a page twice is refused too, as the pull refuses
+ * it; `loaded` holds the tree nodes known so far, to find synced pages inside an
+ * added folder or space.
  */
-export function review(s: docketSettings, d: Draft, token: string): Review {
+export function review(
+    s: docketSettings,
+    d: Draft,
+    token: string,
+    loaded: TreeNode[] = [],
+): Review {
     const rows: ReviewRow[] = [];
     let next = s;
     for (const [key, l] of d.removes) {
@@ -552,6 +578,12 @@ export function review(s: docketSettings, d: Draft, token: string): Review {
             error,
         });
     }
+    for (const row of rows) {
+        const add = row.op === "add" ? d.adds.get(row.key) : undefined;
+        if (add !== undefined && row.error === "") {
+            row.error = overlapError(next, d, add.node, row.location, loaded);
+        }
+    }
     let configError = "";
     try {
         buildPluginConfig(next, token);
@@ -561,6 +593,47 @@ export function review(s: docketSettings, d: Draft, token: string): Review {
         ).replace(/^config: /, "");
     }
     return { rows, configError, settings: next };
+}
+
+/** NAMED is how many synced locations an overlap error lists by name. */
+const NAMED = 3;
+
+/**
+ * overlapError returns why adding `node` at `l` would sync a page twice under
+ * the drafted settings `s`, or `""`: a synced folder or space already holds the
+ * node, or the node holds locations synced on their own. Locations added by the
+ * same draft are reported on their own row, not on the one that holds them.
+ */
+function overlapError(
+    s: docketSettings,
+    d: Draft,
+    node: TreeNode,
+    l: Location,
+    loaded: TreeNode[],
+): string {
+    const [by] = coversUnder(s, node.parent);
+    if (by !== undefined) {
+        return (
+            `Already synced by the ${by.kind} "${by.dest}". ` +
+            "Go back and untick one of the two."
+        );
+    }
+    const held = new Set<string>();
+    for (const n of loaded) {
+        const own = d.adds.has(n.key) ? null : syncedAs(s, n);
+        if (own === null) continue;
+        const inside = coversUnder(s, n.parent).some(
+            (c) => c.kind === l.kind && c.dest === l.dest,
+        );
+        if (inside) held.add(own.dest);
+    }
+    if (held.size === 0) return "";
+    const names = [...held].slice(0, NAMED).join(", ");
+    const more = held.size > NAMED ? ` and ${held.size - NAMED} more` : "";
+    return (
+        `Holds locations already synced on their own: ${names}${more}. ` +
+        `Go back and untick them, or this ${l.kind}.`
+    );
 }
 
 /** nameError returns why `name` is not a valid local name, or `""`. */

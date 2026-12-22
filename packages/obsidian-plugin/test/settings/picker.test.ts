@@ -253,7 +253,7 @@ describe("review", () => {
     });
 
     it("reports a config error of the whole result", () => {
-        const s = settings({ spaces: { docs: "/wiki/spaces/ENG/overview" } });
+        const s = settings({ spaces: { docs: "/wiki/spaces/KB/overview" } });
         const folder = child(s, ENG, kid("8", "folder"));
         const d = setDest(
             toggle(s, emptyDraft(), folder),
@@ -266,6 +266,85 @@ describe("review", () => {
         expect(have.rows[0]?.error).toBe("");
         expect(have.configError).not.toBe("");
         expect(canSave(have)).toBe(false);
+    });
+
+    it("refuses a page a synced folder already holds", () => {
+        const s = settings({ folders: { f: "/wiki/spaces/ENG/folder/8" } });
+        const folder = child(s, ENG, kid("8", "folder"));
+        const page = child(s, folder, kid("9", "page", "Notes"));
+
+        const have = review(s, toggle(s, emptyDraft(), page), "tok");
+
+        expect(have.rows[0]?.error).toBe(
+            'Already synced by the folder "f". Go back and untick one of the two.',
+        );
+        expect(canSave(have)).toBe(false);
+    });
+
+    it("allows that page once the folder stops syncing", () => {
+        const s = settings({ folders: { f: "/wiki/spaces/ENG/folder/8" } });
+        const folder = child(s, ENG, kid("8", "folder"));
+        const page = child(s, folder, kid("9", "page", "Notes"));
+        const d = toggle(s, toggle(s, emptyDraft(), folder), page);
+
+        expect(canSave(review(s, d, "tok"))).toBe(true);
+    });
+
+    it("refuses a page and its folder added together, in either order", () => {
+        const s = settings();
+        const folder = child(s, ENG, kid("8", "folder", "Lora"));
+        const page = child(s, folder, kid("9", "page", "Notes"));
+        for (const nodes of [
+            [folder, page],
+            [page, folder],
+        ]) {
+            const d = nodes.reduce((acc, n) => toggle(s, acc, n), emptyDraft());
+
+            const errors = new Map(
+                review(s, d, "tok").rows.map((r) => [r.key, r.error]),
+            );
+
+            expect(errors.get(page.key)).toContain('the folder "Lora"');
+            expect(errors.get(folder.key)).toBe("");
+        }
+    });
+
+    it("refuses a folder holding pages synced on their own", () => {
+        const s = settings({
+            pages: {
+                "a.md": "/wiki/spaces/ENG/pages/9",
+                "b.md": "/wiki/spaces/ENG/pages/10",
+            },
+        });
+        const folder = child(s, ENG, kid("8", "folder", "Lora"));
+        const pages = childNodes(s, folder, [
+            kid("9", "page"),
+            kid("10", "page"),
+            kid("11", "page"),
+        ]);
+        const d = toggle(s, emptyDraft(), folder);
+
+        const have = review(s, d, "tok", pages);
+
+        expect(have.rows[0]?.error).toBe(
+            "Holds locations already synced on their own: a.md, b.md. " +
+                "Go back and untick them, or this folder.",
+        );
+        const [a, b] = pages;
+        if (a === undefined || b === undefined) throw new Error("no pages");
+        const fixed = toggle(s, toggle(s, d, a), b);
+        expect(canSave(review(s, fixed, "tok", pages))).toBe(true);
+    });
+
+    it("allows a page below a page of a synced folder", () => {
+        const s = settings({ folders: { f: "/wiki/spaces/ENG/folder/8" } });
+        const folder = child(s, ENG, kid("8", "folder"));
+        const page = child(s, folder, kid("9", "page"));
+        const grand = child(s, page, kid("10", "page"));
+
+        expect(canSave(review(s, toggle(s, emptyDraft(), grand), "tok"))).toBe(
+            true,
+        );
     });
 
     it("cannot save an empty draft", () => {
