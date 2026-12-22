@@ -2567,6 +2567,127 @@ describe("put rejects (container leaves)", () => {
     }
 });
 
+describe("put modify (a code block in a quoted container)", () => {
+    const fence = "```";
+    const mermaid = `${fence}mermaid\nA->>B: STOR, APPE\n    \nB->>A: ok\n${fence}`;
+    /** codeOf is a codeBlock JSON holding text. */
+    const codeOf = (text: string, attrs = '{ "localId": "cb" }'): string =>
+        `{ "type": "codeBlock", "attrs": ${attrs}, "content": [
+           { "type": "text", "text": ${JSON.stringify(text)} } ] }`;
+    /** expandOf is an expand JSON holding the children. */
+    const expandOf = (...children: string[]): string =>
+        `{ "type": "expand", "attrs": { "title": "T", "localId": "ex" },
+           "content": [ ${children.join(",")} ] }`;
+    const list = `{ "type": "bulletList", "content": [
+       { "type": "listItem", "content": [ ${para("x")} ] } ] }`;
+    /** edited puts the edited body of base. */
+    const edited = (base: ADF, edit: (b: string) => string): ADF => {
+        const body = edit(renderBody(base));
+        expect(body).not.toBe(renderBody(base));
+        return put(base, body, null, null, null);
+    };
+
+    it("edits code holding its own fence lines and a blank line", () => {
+        const base = docOf(expandOf(codeOf(mermaid)));
+
+        const have = edited(base, (b) => b.replace("STOR, APPE", "STOR"));
+
+        const code = mermaid.replace("STOR, APPE", "STOR");
+        expect(json(have)).toBe(json(docOf(expandOf(codeOf(code)))));
+    });
+
+    it("edits code between a paragraph and a list, keeping both", () => {
+        const base = docOf(expandOf(para("intro"), codeOf("a\n\nb"), list));
+
+        const have = edited(base, (b) => b.replace("> b", ">   c\n> d"));
+
+        const code = codeOf("a\n\n  c\nd");
+        const want = docOf(expandOf(para("intro"), code, list));
+        expect(json(have)).toBe(json(want));
+    });
+
+    it("edits a paragraph and the code after it in one push", () => {
+        const base = docOf(expandOf(para("intro"), codeOf("a\n\nb")));
+
+        const have = edited(base, (b) =>
+            b.replace("intro", "start").replace("> b", "> c"),
+        );
+
+        const want = docOf(expandOf(para("start"), codeOf("a\n\nc")));
+        expect(json(have)).toBe(json(want));
+    });
+
+    it("pushes an edit that only indents a line of code", () => {
+        const base = docOf(expandOf(codeOf(mermaid)));
+
+        const have = edited(base, (b) => b.replace("> A->>B", ">   A->>B"));
+
+        const code = mermaid.replace("A->>B", "  A->>B");
+        expect(json(have)).toBe(json(docOf(expandOf(codeOf(code)))));
+    });
+
+    for (const type of ["panel", "blockquote"]) {
+        it(`changes the language of code in a ${type}`, () => {
+            const box = (lang: string): string =>
+                `{ "type": "${type}", "attrs": { "panelType": "info" },
+                   "content": [
+                      ${codeOf("x", `{ "language": "${lang}" }`)} ] }`;
+            const base = docOf(box("go"));
+
+            const have = edited(base, (b) =>
+                b.replace(`${fence}go`, `${fence}ts`),
+            );
+
+            expect(json(have)).toBe(json(docOf(box("ts"))));
+        });
+    }
+
+    const refused: Array<{
+        name: string;
+        node: string;
+        edit: (b: string) => string;
+        want: string;
+    }> = [
+        {
+            name: "a paragraph added after the code",
+            node: expandOf(codeOf("a")),
+            edit: (b) => `${b}\n>\n> new`,
+            want: "cannot add or remove a block in an expand",
+        },
+        {
+            name: "a second code block added after the code",
+            node: expandOf(codeOf("a")),
+            edit: (b) => `${b}\n>\n> ${fence}\n> b\n> ${fence}`,
+            want: "cannot add or remove a block in an expand",
+        },
+        {
+            name: "the code removed from beside a paragraph",
+            node: expandOf(para("intro"), codeOf("a")),
+            edit: (b) => b.slice(0, b.lastIndexOf("\n>\n")),
+            want: "cannot add or remove a block in an expand",
+        },
+        {
+            name: "a list edited beside the code",
+            node: expandOf(codeOf("a"), list),
+            edit: (b) => b.replace("- x", "- y"),
+            want: "cannot edit an expand holding a bulletList",
+        },
+        {
+            name: "a paragraph added to an expand of paragraphs",
+            node: expandOf(para("a")),
+            edit: (b) => `${b}\n>\n> new`,
+            want: "cannot add or remove a paragraph in an expand (line 3)",
+        },
+    ];
+
+    for (const tc of refused) {
+        it(`refuses ${tc.name}`, () => {
+            const base = docOf(tc.node);
+            expect(() => edited(base, tc.edit)).toThrow(tc.want);
+        });
+    }
+});
+
 describe("putLinks force (fallbacks)", () => {
     /** forced pushes the edited body of base under force. */
     const forced = (base: ADF, edit: (b: string) => string): ADF =>

@@ -651,13 +651,17 @@ are `docket`-managed. Comments are not versioned with the page, so every pull
 re-fetches them; a note left comment-free by an earlier pull picks them up on
 the next one.
 
-You freely edit prose, headings, list items, blockquotes, panels, expands, and
-table cells, and add paragraphs and images; the frozen ` ```adf ` blocks and
-`%%adf:…%%` comments carry everything else through unchanged, and an
-`` `adf:…` `` span is safe to move but not to hand-edit. Spaces inside a line
-are content: make a double space single and the push sends it. Line breaks,
-and the spaces at a line's ends or after a list or heading marker, are layout
-and never count as a change. Frontmatter — the
+You freely edit prose, headings, list items, code blocks, blockquotes, panels,
+expands, and table cells, and add paragraphs and images; the frozen ` ```adf `
+blocks and `%%adf:…%%` comments carry everything else through unchanged, and an
+`` `adf:…` `` span is safe to move but not to hand-edit. Inside a blockquote,
+panel, or expand you can edit the paragraphs and code blocks it already has;
+adding or removing one there, or editing a list or table there, is refused.
+
+Spaces inside a line are content: make a double space single and the push sends
+it. Line breaks, and the spaces at a line's ends or after a list or heading
+marker, are layout and never count as a change; inside a code block they are
+content too. Frontmatter — the
 `docket_mode: pull` marker that flags the note as `docket`-managed, plus the
 bookkeeping fields that track each note's Confluence page — must be left
 intact. Every key `docket` keeps for itself carries the `docket_` prefix, so it

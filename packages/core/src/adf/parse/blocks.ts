@@ -68,7 +68,9 @@ function isQuoteBlock(text: string): boolean {
  * (see {@link normalizeBlock}), so a paragraph soft-wrapped across `>` lines
  * keys like the same paragraph on one line. A `>` line with nothing after it
  * still separates paragraphs, and a callout's `[!type]` header line stays its
- * own part — text joined onto it would become the callout's title.
+ * own part — text joined onto it would become the callout's title. A fenced
+ * code block is kept as it is, whitespace included; as in CommonMark, only a
+ * fence line with no language closes it.
  */
 function normalizeQuote(text: string): string {
     const parts: string[] = [];
@@ -79,8 +81,22 @@ function normalizeQuote(text: string): string {
             cur = [];
         }
     };
+    let code: string[] | undefined;
     text.split("\n").forEach((ln, i) => {
         const inner = ln.replace(/^ {0,3}> ?/, "");
+        if (code !== undefined) {
+            code.push(inner);
+            if (isFenceLine(inner) && inner.trim() === "```") {
+                parts.push(code.join("\n"));
+                code = undefined;
+            }
+            return;
+        }
+        if (isFenceLine(inner)) {
+            flush();
+            code = [inner];
+            return;
+        }
         if (isBlankLine(inner)) {
             flush();
             return;
@@ -91,6 +107,9 @@ function normalizeQuote(text: string): string {
         }
     });
     flush();
+    if (code !== undefined) {
+        parts.push((code as string[]).join("\n"));
+    }
     return parts.join("\n>\n");
 }
 

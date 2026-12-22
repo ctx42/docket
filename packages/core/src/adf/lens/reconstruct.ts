@@ -25,6 +25,7 @@ import type { ImageSize } from "../../util/imagesize.ts";
 import type { Links } from "../links.ts";
 import {
     isBlankLine,
+    isFenceLine,
     isSeparatorRow,
     isThematicBreak,
     leadingHashes,
@@ -48,6 +49,7 @@ import {
     inlineString,
     listItemBody,
     type MdCtx,
+    renderBlock,
 } from "../render/markdown.ts";
 import {
     buildTableGrid,
@@ -1321,14 +1323,19 @@ export function parseExpandTitle(line: string): string {
     return tail.trim();
 }
 
+/** withArticle puts "a" or "an" before a word, for error messages. */
+function withArticle(word: string): string {
+    return `${/^[aeiou]/.test(word) ? "an" : "a"} ${word}`;
+}
+
 /**
- * rebuildQuotedBody back-ports edits into the paragraphs of a `> `-quoted
- * container — a panel's body or a whole blockquote — from its body lines, each
- * still carrying its `> ` (or bare `>`) marker. A paragraph is a run of non-empty
- * quoted lines; a bare `>` line separates two paragraphs. The paragraph count is
- * structure and frozen: adding or removing one is rejected. A changed paragraph is
- * rebuilt only when it is a single editable leaf; an unchanged one is left
- * untouched. kind names the container in error messages.
+ * rebuildQuotedBody back-ports edits into the blocks of a `> `-quoted container
+ * — the body of a panel or an expand, or a whole blockquote — from its body
+ * lines, each still carrying its `> ` (or bare `>`) marker. The block count is
+ * structure and frozen: adding or removing one is rejected. A changed paragraph
+ * is rebuilt only when it is a single editable leaf, and a changed code block
+ * from its fence; an unchanged block is left untouched, and a change to any
+ * other block is rejected. kind names the container in error messages.
  */
 function rebuildQuotedBody(
     node: Node,
@@ -1338,13 +1345,20 @@ function rebuildQuotedBody(
     pc: ParseCtx,
     force: boolean,
 ): void {
-    const userParas = splitQuotedParagraphs(lines);
     const content = node.content ?? [];
+    const mixed = content.find((c) => c.type !== "paragraph");
+    if (mixed !== undefined) {
+        rebuildMixedBody(content, mixed.type, lines, kind, ctx, pc, force);
+        return;
+    }
+    const userParas = splitQuotedParagraphs(lines);
     if (userParas.length !== content.length) {
         if (force) {
             return; // keep verbatim
         }
-        throw new Error(`push: cannot add or remove a paragraph in a ${kind}`);
+        throw new Error(
+            `push: cannot add or remove a paragraph in ${withArticle(kind)}`,
+        );
     }
     for (let i = 0; i < content.length; i++) {
         const para = content[i];
@@ -1352,30 +1366,146 @@ function rebuildQuotedBody(
         if (para === undefined || userPara === undefined) {
             continue;
         }
-        if (para.type !== "paragraph") {
-            if (force) {
-                continue; // keep verbatim
-            }
-            throw new Error(
-                `push: cannot edit a ${kind} holding a ${para.type}`,
-            );
-        }
-        // Hard-break form matches the quoted body render and rebuildInline.
-        const rendered = inlineSegments(para, ctx).join("\\\n");
-        if (!force && normalizeBlock(userPara) === normalizeBlock(rendered)) {
-            continue; // this paragraph is unchanged
-        }
-        if (!leafEditable(para, ctx, pc)) {
-            if (force) {
-                continue; // cannot re-derive; keep verbatim
-            }
-            throw new Error(
-                `push: cannot edit ${kind} text: it contains formatting the ` +
-                    "Markdown cannot express losslessly",
-            );
-        }
-        rebuildInline(para, userPara, pc);
+        rebuildQuotedParagraph(para, userPara, kind, ctx, pc, force);
     }
+}
+
+/**
+ * rebuildQuotedParagraph back-ports the user's text into one paragraph of a
+ * quoted container, leaving an unchanged paragraph untouched (see
+ * {@link rebuildQuotedBody}).
+ */
+function rebuildQuotedParagraph(
+    para: Node,
+    userPara: string,
+    kind: string,
+    ctx: MdCtx,
+    pc: ParseCtx,
+    force: boolean,
+): void {
+    // Hard-break form matches the quoted body render and rebuildInline.
+    const rendered = inlineSegments(para, ctx).join("\\\n");
+    if (!force && normalizeBlock(userPara) === normalizeBlock(rendered)) {
+        return; // this paragraph is unchanged
+    }
+    if (!leafEditable(para, ctx, pc)) {
+        if (force) {
+            return; // cannot re-derive; keep verbatim
+        }
+        throw new Error(
+            `push: cannot edit ${kind} text: it contains formatting the ` +
+                "Markdown cannot express losslessly",
+        );
+    }
+    rebuildInline(para, userPara, pc);
+}
+
+/**
+ * rebuildMixedBody back-ports edits into a quoted container that holds more than
+ * paragraphs (see {@link rebuildQuotedBody}). The cached render must split into
+ * one block per child, or the user's blocks could not be matched to the nodes:
+ * such a container is refused whole, named by mixedType, the type of its first
+ * child that is not a paragraph.
+ */
+function rebuildMixedBody(
+    content: Node[],
+    mixedType: string,
+    lines: string[],
+    kind: string,
+    ctx: MdCtx,
+    pc: ParseCtx,
+    force: boolean,
+): void {
+    const rendered = content.map((c) =>
+        renderBlock(c, ctx).replace(/\n+$/, ""),
+    );
+    const refuse = (msg: string): void => {
+        if (!force) {
+            throw new Error(`push: ${msg}`);
+        }
+    };
+    const own = rendered.join("\n\n").split("\n");
+    if (splitQuotedBlocks(own, content, rendered) === undefined) {
+        refuse(
+            `cannot edit ${withArticle(kind)} holding ${withArticle(mixedType)}`,
+        );
+        return;
+    }
+    const user = splitQuotedBlocks(stripQuoteMarkers(lines), content, rendered);
+    if (user === undefined) {
+        refuse(`cannot add or remove a block in ${withArticle(kind)}`);
+        return;
+    }
+    for (const [i, child] of content.entries()) {
+        const text = user[i] ?? "";
+        const was = rendered[i] ?? "";
+        if (child.type === "paragraph") {
+            const para = splitBlankLineParagraphs(text)[0] ?? "";
+            rebuildQuotedParagraph(child, para, kind, ctx, pc, force);
+        } else if (child.type === "codeBlock") {
+            if (text !== was) {
+                rebuildCodeBlock(child, text);
+            }
+        } else if (normalizeBlock(text) !== normalizeBlock(was)) {
+            refuse(
+                `cannot edit ${withArticle(kind)} holding ` +
+                    withArticle(child.type),
+            );
+        }
+    }
+}
+
+/**
+ * splitQuotedBlocks splits the unmarked body lines of a quoted container into
+ * one text per child, or returns undefined when they do not hold exactly one
+ * block for each. A code block's own text may hold blank lines and fence lines,
+ * which a renderer cannot tell from the block's end, so a code block runs to as
+ * many fence lines as its cached render has. An edit that adds or removes a
+ * fence line then leaves the blocks unmatched, and is refused, not guessed at.
+ */
+function splitQuotedBlocks(
+    lines: string[],
+    content: Node[],
+    rendered: string[],
+): string[] | undefined {
+    const out: string[] = [];
+    let at = 0;
+    const skipBlank = (): void => {
+        while (at < lines.length && isBlankLine(lines[at] ?? "")) {
+            at++;
+        }
+    };
+    for (const [i, child] of content.entries()) {
+        skipBlank();
+        const start = at;
+        if (child.type === "codeBlock") {
+            let left = (rendered[i] ?? "")
+                .split("\n")
+                .filter(isFenceLine).length;
+            if (!isFenceLine(lines[at] ?? "")) {
+                return undefined;
+            }
+            while (left > 0 && at < lines.length) {
+                if (isFenceLine(lines[at] ?? "")) {
+                    left--;
+                }
+                at++;
+            }
+            const closed = /^ {0,3}``` *$/.test(lines[at - 1] ?? "");
+            if (left > 0 || !closed || !isBlankLine(lines[at] ?? "")) {
+                return undefined;
+            }
+        } else {
+            const block = segmentBody(lines.slice(at).join("\n"))[0];
+            if (block === undefined) {
+                return undefined;
+            }
+            at += block.text.split("\n").length;
+        }
+        out.push(lines.slice(start, at).join("\n"));
+    }
+    skipBlank();
+    return at === lines.length ? out : undefined;
 }
 
 /**
@@ -1385,7 +1515,12 @@ function rebuildQuotedBody(
  * (former bare-`>`) lines.
  */
 export function splitQuotedParagraphs(lines: string[]): string[] {
-    const plain = lines.map((ln) => {
+    return splitBlankLineParagraphs(stripQuoteMarkers(lines).join("\n"));
+}
+
+/** stripQuoteMarkers strips one `> ` (or bare `>`) marker off each line. */
+function stripQuoteMarkers(lines: string[]): string[] {
+    return lines.map((ln) => {
         if (ln.startsWith("> ")) {
             return ln.slice("> ".length);
         }
@@ -1394,7 +1529,6 @@ export function splitQuotedParagraphs(lines: string[]): string[] {
         }
         return ln;
     });
-    return splitBlankLineParagraphs(plain.join("\n"));
 }
 
 /**
